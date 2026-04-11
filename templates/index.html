@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>ATHENA | Interface Web</title>
+  <style>
+    :root {
+      --bg: #0a0a0a;
+      --panel: #131313;
+      --panel-2: #1a1a1a;
+      --text: #e0e0e0;
+      --muted: #9c9c9c;
+      --gold: #c9a84c;
+      --gold-strong: #f0cf70;
+      --user: #2a2a2a;
+      --athena: #181818;
+      --ok: #4ea66e;
+      --err: #b95b5b;
+      --border: rgba(201, 168, 76, 0.2);
+      --shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+      --radius: 16px;
+      --font-main: "Segoe UI", "Trebuchet MS", Verdana, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(1100px 700px at 115% -10%, rgba(201, 168, 76, 0.14), transparent 45%),
+        radial-gradient(900px 650px at -15% 120%, rgba(201, 168, 76, 0.08), transparent 45%),
+        linear-gradient(180deg, #0a0a0a 0%, #090909 100%);
+      color: var(--text);
+      font-family: var(--font-main);
+    }
+
+    body {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      padding: 12px;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .app {
+      width: min(980px, 100%);
+      min-height: calc(100vh - 24px);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      background: linear-gradient(180deg, rgba(19, 19, 19, 0.93), rgba(13, 13, 13, 0.95));
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      animation: surgir 0.5s ease both;
+    }
+
+    @keyframes surgir {
+      from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.99);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .topo {
+      border-bottom: 1px solid var(--border);
+      padding: 16px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: linear-gradient(120deg, rgba(201, 168, 76, 0.09), rgba(201, 168, 76, 0));
+    }
+
+    .marca h1 {
+      margin: 0;
+      letter-spacing: 0.1em;
+      font-size: clamp(1.1rem, 2.4vw, 1.6rem);
+      color: var(--gold-strong);
+      font-weight: 700;
+    }
+
+    .marca p {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.85rem;
+      letter-spacing: 0.03em;
+    }
+
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: #d4d4d4;
+      font-size: 0.82rem;
+      white-space: nowrap;
+    }
+
+    .status::before {
+      content: "";
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 10px var(--ok);
+      animation: pulso 1.8s infinite;
+    }
+
+    @keyframes pulso {
+      0% { opacity: 0.75; }
+      50% { opacity: 1; }
+      100% { opacity: 0.75; }
+    }
+
+    .painel-login {
+      margin: auto;
+      width: min(420px, calc(100% - 24px));
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      background: linear-gradient(180deg, var(--panel), #0f0f0f);
+    }
+
+    .painel-login h2 {
+      margin: 0 0 6px;
+      color: var(--gold-strong);
+      font-size: 1.1rem;
+    }
+
+    .painel-login p {
+      margin: 0 0 16px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .grupo-campo {
+      margin-bottom: 12px;
+    }
+
+    .grupo-campo label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 0.86rem;
+      color: #cfcfcf;
+    }
+
+    .grupo-campo input {
+      width: 100%;
+      background: #0d0d0d;
+      border: 1px solid #2a2a2a;
+      color: var(--text);
+      border-radius: 12px;
+      padding: 13px 12px;
+      font-size: 1rem;
+      outline: none;
+    }
+
+    .grupo-campo input:focus {
+      border-color: var(--gold);
+      box-shadow: 0 0 0 3px rgba(201, 168, 76, 0.2);
+    }
+
+    .erro-login {
+      margin: 0 0 12px;
+      color: #ff9f9f;
+      font-size: 0.86rem;
+    }
+
+    .btn {
+      border: 0;
+      border-radius: 12px;
+      background: linear-gradient(120deg, #ab8c39, #c9a84c);
+      color: #0b0b0b;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 12px 16px;
+      min-height: 46px;
+      font-size: 0.95rem;
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+
+    .btn:active {
+      transform: translateY(1px) scale(0.99);
+    }
+
+    .btn:hover {
+      filter: brightness(1.08);
+    }
+
+    .chat {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .mensagens {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      scroll-behavior: smooth;
+    }
+
+    .mensagens::-webkit-scrollbar {
+      width: 8px;
+    }
+
+    .mensagens::-webkit-scrollbar-thumb {
+      background: #3a3a3a;
+      border-radius: 99px;
+    }
+
+    .msg-wrap {
+      display: flex;
+      margin-bottom: 12px;
+      animation: subir 0.22s ease;
+    }
+
+    @keyframes subir {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .msg-wrap.user {
+      justify-content: flex-end;
+    }
+
+    .msg-wrap.athena {
+      justify-content: flex-start;
+    }
+
+    .msg {
+      max-width: min(88%, 620px);
+      border-radius: 16px;
+      padding: 12px 13px;
+      line-height: 1.45;
+      font-size: 0.96rem;
+      border: 1px solid #2a2a2a;
+    }
+
+    .msg.user {
+      background: var(--user);
+      border-bottom-right-radius: 6px;
+    }
+
+    .msg.athena {
+      background: var(--athena);
+      border-color: var(--border);
+      border-bottom-left-radius: 6px;
+    }
+
+    .confianca {
+      margin-top: 5px;
+      color: var(--muted);
+      font-size: 0.78rem;
+      padding-left: 2px;
+    }
+
+    .feedback {
+      margin-top: 9px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .btn-mini {
+      border: 1px solid #2c2c2c;
+      background: #1a1a1a;
+      color: var(--text);
+      border-radius: 999px;
+      font-size: 0.82rem;
+      padding: 8px 12px;
+      min-height: 42px;
+      cursor: pointer;
+    }
+
+    .btn-mini:hover {
+      border-color: var(--gold);
+    }
+
+    .btn-mini.ok {
+      color: #a9e0bd;
+    }
+
+    .btn-mini.err {
+      color: #ffc4c4;
+    }
+
+    .feedback-inline {
+      width: 100%;
+      display: none;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .feedback-inline.ativo {
+      display: flex;
+      flex-wrap: wrap;
+    }
+
+    .feedback-inline input {
+      flex: 1;
+      min-width: 190px;
+      border: 1px solid #313131;
+      background: #111;
+      color: var(--text);
+      border-radius: 10px;
+      padding: 10px;
+      min-height: 42px;
+      font-size: 0.92rem;
+    }
+
+    .feedback-inline button {
+      border: 0;
+      border-radius: 10px;
+      min-height: 42px;
+      padding: 0 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .feedback-inline .confirmar {
+      background: var(--gold);
+      color: #121212;
+    }
+
+    .feedback-inline .cancelar {
+      background: #2a2a2a;
+      color: #f0f0f0;
+    }
+
+    .rodape-input {
+      border-top: 1px solid var(--border);
+      padding: 10px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(10, 10, 10, 0.9);
+      position: sticky;
+      bottom: 0;
+    }
+
+    .rodape-input input {
+      flex: 1;
+      border-radius: 13px;
+      border: 1px solid #313131;
+      background: #101010;
+      color: var(--text);
+      font-size: 1rem;
+      padding: 14px 12px;
+      min-height: 48px;
+      outline: none;
+    }
+
+    .rodape-input input:focus {
+      border-color: var(--gold);
+      box-shadow: 0 0 0 3px rgba(201, 168, 76, 0.2);
+    }
+
+    .rodape-input .btn {
+      min-width: 104px;
+    }
+
+    .acoes-topo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn-sair {
+      background: #1d1d1d;
+      color: #ddd;
+      border: 1px solid #343434;
+      border-radius: 10px;
+      min-height: 40px;
+      padding: 0 12px;
+      cursor: pointer;
+    }
+
+    .mini-status {
+      font-size: 0.78rem;
+      color: var(--muted);
+      padding: 0 14px 10px;
+    }
+
+    @media (max-width: 640px) {
+      body {
+        padding: 0;
+      }
+
+      .app {
+        border-radius: 0;
+        min-height: 100vh;
+        width: 100%;
+      }
+
+      .topo {
+        padding: 13px 12px;
+      }
+
+      .marca p {
+        font-size: 0.78rem;
+      }
+
+      .msg {
+        max-width: 94%;
+        font-size: 0.96rem;
+      }
+
+      .rodape-input {
+        padding: 10px 8px calc(10px + env(safe-area-inset-bottom));
+      }
+
+      .rodape-input .btn {
+        min-width: 94px;
+      }
+
+      .btn-mini {
+        min-height: 44px;
+        padding: 9px 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="topo">
+      <div class="marca">
+        <h1>ATHENA</h1>
+        <p>{{ lema }} | Artificial Tactical Heuristic Engine</p>
+      </div>
+      <div class="acoes-topo">
+        <span class="status">Online</span>
+        {% if not modo_login %}
+        <form method="post" action="/logout">
+          <button class="btn-sair" type="submit">Sair</button>
+        </form>
+        {% endif %}
+      </div>
+    </header>
+
+    {% if modo_login %}
+    <section class="painel-login">
+      <h2>Acesso restrito</h2>
+      <p>Entre com usuário e senha para iniciar a interface web da ATHENA.</p>
+      {% if erro_login %}
+      <p class="erro-login">{{ erro_login }}</p>
+      {% endif %}
+      <form method="post" action="/login">
+        <div class="grupo-campo">
+          <label for="usuario">Usuário</label>
+          <input id="usuario" name="usuario" type="text" autocomplete="username" required />
+        </div>
+        <div class="grupo-campo">
+          <label for="senha">Senha</label>
+          <input id="senha" name="senha" type="password" autocomplete="current-password" required />
+        </div>
+        <button class="btn" type="submit">Entrar</button>
+      </form>
+    </section>
+    {% else %}
+    <section class="chat" aria-label="Chat ATHENA">
+      <div id="mensagens" class="mensagens"></div>
+      <div class="mini-status" id="statusGeral">Conectando ao núcleo ATHENA...</div>
+      <form id="formMensagem" class="rodape-input" autocomplete="off">
+        <input
+          id="inputMensagem"
+          type="text"
+          maxlength="1200"
+          placeholder="Digite sua mensagem para ATHENA..."
+          aria-label="Mensagem"
+          required
+        />
+        <button class="btn" type="submit">Enviar</button>
+      </form>
+    </section>
+    {% endif %}
+  </main>
+
+  {% if not modo_login %}
+  <script>
+    const mensagensEl = document.getElementById("mensagens");
+    const formMensagem = document.getElementById("formMensagem");
+    const inputMensagem = document.getElementById("inputMensagem");
+    const statusGeral = document.getElementById("statusGeral");
+
+    function escaparHtml(texto) {
+      const div = document.createElement("div");
+      div.innerText = texto;
+      return div.innerHTML;
+    }
+
+    function rolarParaBaixo() {
+      mensagensEl.scrollTop = mensagensEl.scrollHeight;
+    }
+
+    function criarBolha(tipo, texto, confianca = null, contexto = null) {
+      const wrap = document.createElement("div");
+      wrap.className = `msg-wrap ${tipo}`;
+
+      const bloco = document.createElement("div");
+      bloco.className = `msg ${tipo}`;
+      bloco.innerHTML = escaparHtml(texto).replace(/\n/g, "<br>");
+
+      wrap.appendChild(bloco);
+
+      if (tipo === "athena") {
+        if (typeof confianca === "number") {
+          const conf = document.createElement("div");
+          conf.className = "confianca";
+          conf.textContent = `Confiança estimada: ${Math.round(confianca * 100)}%`;
+          bloco.appendChild(conf);
+        }
+
+        if (!contexto) {
+          mensagensEl.appendChild(wrap);
+          rolarParaBaixo();
+          return;
+        }
+
+        const areaFeedback = document.createElement("div");
+        areaFeedback.className = "feedback";
+
+        const btOk = document.createElement("button");
+        btOk.className = "btn-mini ok";
+        btOk.type = "button";
+        btOk.textContent = "✓ Boa resposta";
+
+        const btErr = document.createElement("button");
+        btErr.className = "btn-mini err";
+        btErr.type = "button";
+        btErr.textContent = "✗ Corrigir";
+
+        const inline = document.createElement("div");
+        inline.className = "feedback-inline";
+        inline.innerHTML = `
+          <input type="text" placeholder="Digite a resposta correta" aria-label="Resposta correta" />
+          <button type="button" class="confirmar">Confirmar</button>
+          <button type="button" class="cancelar">Cancelar</button>
+        `;
+
+        const inputCorrecao = inline.querySelector("input");
+        const btConfirmar = inline.querySelector(".confirmar");
+        const btCancelar = inline.querySelector(".cancelar");
+
+        btOk.addEventListener("click", async () => {
+          btOk.disabled = true;
+          btErr.disabled = true;
+          const ok = await enviarFeedback({
+            mensagem: contexto,
+            correta: "",
+            aprovado: true,
+          });
+
+          if (ok) {
+            btOk.textContent = "✓ Registrado";
+          } else {
+            btOk.disabled = false;
+            btErr.disabled = false;
+          }
+        });
+
+        btErr.addEventListener("click", () => {
+          inline.classList.add("ativo");
+          inputCorrecao.focus();
+        });
+
+        btCancelar.addEventListener("click", () => {
+          inline.classList.remove("ativo");
+          inputCorrecao.value = "";
+        });
+
+        async function confirmarCorrecao() {
+          const valor = (inputCorrecao.value || "").trim();
+          if (!valor) {
+            inputCorrecao.focus();
+            return;
+          }
+
+          btConfirmar.disabled = true;
+          const ok = await enviarFeedback({
+            mensagem: contexto,
+            correta: valor,
+            aprovado: false,
+          });
+
+          if (ok) {
+            btOk.disabled = true;
+            btErr.disabled = true;
+            btErr.textContent = "✗ Corrigida";
+            inline.classList.remove("ativo");
+            inputCorrecao.value = "";
+          }
+          btConfirmar.disabled = false;
+        }
+
+        btConfirmar.addEventListener("click", confirmarCorrecao);
+        inputCorrecao.addEventListener("keydown", (evento) => {
+          if (evento.key === "Enter") {
+            evento.preventDefault();
+            confirmarCorrecao();
+          }
+        });
+
+        areaFeedback.appendChild(btOk);
+        areaFeedback.appendChild(btErr);
+        areaFeedback.appendChild(inline);
+        bloco.appendChild(areaFeedback);
+      }
+
+      mensagensEl.appendChild(wrap);
+      rolarParaBaixo();
+    }
+
+    async function enviarFeedback(payload) {
+      try {
+        const resposta = await fetch("/feedback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+
+        if (!resposta.ok) {
+          throw new Error("Falha ao enviar feedback");
+        }
+
+        statusGeral.textContent = "Feedback registrado e aprendizado aplicado.";
+        return true;
+      } catch (erro) {
+        statusGeral.textContent = "Não foi possível registrar o feedback agora.";
+        return false;
+      }
+    }
+
+    async function carregarStatus() {
+      try {
+        const resposta = await fetch("/status");
+        if (!resposta.ok) {
+          throw new Error("status indisponível");
+        }
+
+        const dados = await resposta.json();
+        statusGeral.textContent = `ATHENA v${dados.versao} | Memórias: ${dados.total_memorias} | Vocabulário: ${dados.vocabulario}`;
+      } catch (erro) {
+        statusGeral.textContent = "ATHENA online. Status detalhado indisponível no momento.";
+      }
+    }
+
+    async function enviarMensagem(evento) {
+      evento.preventDefault();
+      const texto = (inputMensagem.value || "").trim();
+      if (!texto) {
+        return;
+      }
+
+      criarBolha("user", texto);
+      inputMensagem.value = "";
+      inputMensagem.focus();
+
+      try {
+        const resposta = await fetch("/mensagem", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mensagem: texto }),
+        });
+
+        if (!resposta.ok) {
+          throw new Error("falha na resposta");
+        }
+
+        const dados = await resposta.json();
+        criarBolha("athena", dados.resposta, Number(dados.confianca || 0), texto);
+      } catch (erro) {
+        criarBolha("athena", "Não consegui responder agora. Tente novamente em instantes.", 0, texto);
+      }
+    }
+
+    formMensagem.addEventListener("submit", enviarMensagem);
+    inputMensagem.addEventListener("keydown", (evento) => {
+      if (evento.key === "Enter" && !evento.shiftKey) {
+        evento.preventDefault();
+        formMensagem.requestSubmit();
+      }
+    });
+
+    criarBolha(
+      "athena",
+      "Núcleo ATHENA inicializado. Envie uma mensagem para começar.",
+      1,
+      ""
+    );
+    carregarStatus();
+    inputMensagem.focus();
+  </script>
+  {% endif %}
+</body>
+</html>

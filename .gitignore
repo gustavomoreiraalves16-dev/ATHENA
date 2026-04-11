@@ -1,0 +1,20 @@
+# Ambiente virtual
+.venv/
+venv/
+
+# Cache do Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Dados da IA
+data/
+*.json
+
+# Arquivos sensíveis
+.env
+
+# Arquivos do sistema
+.DS_Store
+Thumbs.db
