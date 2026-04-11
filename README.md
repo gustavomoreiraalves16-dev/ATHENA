@@ -1,80 +1,48 @@
+🧠 ATHENA
 Artificial Tactical Heuristic Engine
 
-Scientia et Ratio — Conhecimento e Razão
+ATHENA é uma Inteligência Artificial desenvolvida do zero em Python, focada em tomada de decisões racionais, aprendizado contínuo e evolução baseada em feedback do usuário.
 
-ATHENA é uma Inteligência Artificial pessoal desenvolvida por Gustavo Moreira Alves. O projeto foi construído do zero utilizando Python e NumPy, com capacidade de aprendizado em tempo real, tomada de decisões lógicas e evolução contínua por meio de feedback do usuário.
+O projeto foi construído sem uso de frameworks de IA prontos, utilizando apenas lógica, matemática e NumPy.
 
-🚀 Funcionalidades
-🧮 Rede neural desenvolvida do zero com NumPy
-📚 Aprendizado online em tempo real
-🧠 Memória persistente em JSON
-🔤 Tokenização dinâmica para português brasileiro
-📊 Similaridade por cosseno para geração de respostas
-🌐 Interface web com Flask
-💻 Interface em terminal
-📈 Expansão automática do vocabulário
-🔐 Proteção de credenciais por variáveis de ambiente
-🛠️ Tecnologias Utilizadas
+🚀 O que a ATHENA faz?
+Aprende com o usuário em tempo real
+Ajusta seu comportamento com base em feedback
+Processa linguagem natural em português
+Armazena memória de interações
+Evolui continuamente conforme o uso
+🧠 Destaques técnicos
+Rede neural implementada do zero
+Backpropagation com regra da cadeia
+Tokenizador próprio para português
+Sistema de memória persistente em JSON
+Similaridade por cosseno para decisões
+Expansão dinâmica de vocabulário
+🛠️ Tecnologias
 Python
 NumPy
 Flask
-JSON
-HTML e CSS
-📂 Estrutura do Projeto
+▶️ Como executar
 
-ATHENA/
-├── aprendizado.py
-├── memoria.py
-├── rede_neural.py
-├── tokenizador.py
-├── servidor.py
-├── main.py
-├── templates/
-├── data/
-├── requirements.txt
-├── README.md
-└── .gitignore
-
-▶️ Como Executar
-1️⃣ Clonar o repositório
-
-git clone https://github.com/gustavomoreiraalves16-dev/ATHENA.git
-
-cd ATHENA
-
-2️⃣ Instalar as dependências
+Instale as dependências:
 
 pip install -r requirements.txt
 
-3️⃣ Executar a ATHENA
-💻 Modo Terminal
+Execute a IA:
 
 python main.py
 
-🌐 Interface Web
+📌 Observação
 
-python servidor.py
-
-Acesse no navegador:
-http://localhost:5000
-
-🔐 Segurança
-
-Credenciais sensíveis não são armazenadas no código-fonte. Configure-as por meio de variáveis de ambiente ou de um arquivo .env.
-
-📌 Status do Projeto
-
-🚧 Em desenvolvimento contínuo.
+A interface web não está totalmente incluída neste repositório por conter configurações sensíveis.
 
 👨‍💻 Autor
 
 Gustavo Moreira Alves
-🎓 Engenharia de Produção – UFES
-🤖 Inteligência Artificial | Ciência de Dados | Otimização
-🔗 GitHub: https://github.com/gustavomoreiraalves16-dev
+Engenharia de Produção | Inteligência Artificial
 
 📜 Licença
 
-Este projeto está licenciado sob a Licença MIT.
+MIT License
 
 ATHENA — Scientia et Ratio.
