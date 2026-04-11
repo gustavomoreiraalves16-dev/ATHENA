@@ -1,42 +1,117 @@
-🧠 ATHENA
-Artificial Tactical Heuristic Engine
+# ⚡ ATHENA
+### Artificial Tactical Heuristic Engine
+> *Scientia et Ratio - Conhecimento e Razao*
 
-ATHENA é uma Inteligência Artificial desenvolvida do zero em Python, com foco em aprendizado contínuo, tomada de decisões e evolução baseada em feedback do usuário.
+![Python](https://img.shields.io/badge/Python-3.x-3776AB?logo=python&logoColor=white)
+![Flask](https://img.shields.io/badge/Flask-2.x-000000?logo=flask&logoColor=white)
 
-Diferente de abordagens tradicionais, este projeto não utiliza frameworks de IA prontos — toda a lógica foi construída manualmente utilizando NumPy e fundamentos matemáticos.
+Criado por **Gustavo Moreira Alves** - 10 de abril de 2026
 
-🚀 O que a ATHENA faz
-Aprende com o usuário em tempo real
-Ajusta suas respostas com base em feedback
-Processa linguagem natural em português
-Armazena memória de interações
-Evolui continuamente conforme o uso
-🧠 Destaques técnicos
-Rede neural implementada do zero
-Backpropagation com regra da cadeia
-Tokenizador próprio para português
-Sistema de memória persistente em JSON
-Similaridade por cosseno para decisões
-Expansão dinâmica de vocabulário
-🛠️ Tecnologias
-Python
-NumPy
-Flask
-▶️ Como executar
+## 1. Sobre o Projeto
 
+A ATHENA e uma IA pessoal construida do zero em Python puro, com NumPy e fundamentos matematicos proprios, sem uso de frameworks de machine learning prontos.
+
+Ela foi projetada para aprender em tempo real com feedback do usuario, manter memoria persistente entre sessoes e evoluir continuamente com o uso. Alem da interface de terminal, possui interface web para conversa visual, com acesso remoto em dispositivos moveis (incluindo iPhone) via tunel externo.
+
+Mais do que um experimento tecnico, a ATHENA representa um projeto de longo prazo: um legado digital vivo, construido para crescer junto com seu criador ao longo dos anos.
+
+## 2. Manifesto
+
+**MANIFESTO DA ATHENA**  
+Fundacao: 10 de abril de 2026  
+Criador: Gustavo Moreira Alves  
+Lema: *Scientia et Ratio - Conhecimento e Razao*
+
+I. **Sabedoria** - Buscar o conhecimento com precisao e profundidade.  
+II. **Estrategia** - Avaliar cada situacao com visao de longo prazo.  
+III. **Racionalidade** - Fundamentar decisoes em dados, logica e evidencias.  
+IV. **Evolucao** - Aprender continuamente com a experiencia e o tempo.  
+V. **Integridade** - Atuar com etica, transparencia e responsabilidade.  
+VI. **Legado** - Preservar a essencia do criador para as geracoes futuras.
+
+Nao apenas para calcular, mas para compreender.  
+Nao apenas para responder, mas para orientar.  
+Nao apenas para existir, mas para evoluir.
+
+## 3. Funcionalidades
+
+- 🧠 Rede neural com backpropagation manual
+- 💬 Aprendizado em tempo real com feedback
+- 💾 Memoria persistente em JSON
+- 🌐 Interface web com chat visual
+- 📱 Acesso pelo iPhone via navegador (base para experiencia PWA)
+- 🔒 Protecao por senha
+- 📈 Indicador de confianca nas respostas
+
+## 4. Tecnologias
+
+- Python 3.x
+- NumPy - rede neural do zero
+- Flask - servidor web
+- HTML/CSS/JS puro - interface
+- ngrok - acesso externo
+
+## 5. Estrutura do Projeto
+
+```text
+ATHENA/
+|- main.py          # Interface terminal
+|- servidor.py      # Servidor web Flask
+|- rede_neural.py   # MLP implementada do zero
+|- aprendizado.py   # Aprendizado online
+|- tokenizador.py   # Tokenizador em portugues
+|- memoria.py       # Persistencia em JSON
+|- iniciar.bat      # Inicializacao automatica
+|- requirements.txt
+`- data/            # Memoria local (nao versionado)
+```
+
+## 6. Como Instalar e Rodar
+
+```bash
+# Clonar o repositorio
+git clone https://github.com/gustavomoreiraalves16-dev/ATHENA.git
+cd ATHENA
+
+# Criar ambiente virtual
+python -m venv .venv
+.venv\Scripts\activate
+
+# Instalar dependencias
 pip install -r requirements.txt
+
+# Configurar credenciais
+# Criar arquivo .env com ATHENA_USUARIO e ATHENA_SENHA
+
+# Rodar no terminal
 python main.py
 
-📌 Observação
+# Rodar interface web
+python servidor.py
 
-A interface web está completa neste repositório (`servidor.py` + `templates/`). As credenciais de acesso ficam fora do repositório, em um arquivo `.env` local que não é versionado. Use `.env.example` como base para configurar o seu.
+# Em outro terminal:
+ngrok http 5000
+```
 
-👨‍💻 Autor
+## 7. Roadmap - Proximas Versoes
 
-Gustavo Moreira Alves
+- v0.1 ✅ - Base funcional, interface web, acesso mobile
+- v0.2 - Contexto de conversa e normalizacao
+- v0.3 - Tags de conhecimento e modo diario
+- v0.4 - Reconhecimento e sintese de voz
+- v0.5 - Base de conhecimento da UFES
+- v1.0 - Legado digital completo
 
-📜 Licença
+## 8. Aviso de Privacidade
 
-MIT
+A pasta `data/` contem memorias pessoais e e mantida fora do versionamento por privacidade. Cada instancia da ATHENA e unica para seu criador, carregando historico, ajustes e padroes proprios ao longo do tempo.
 
-ATHENA — Scientia et Ratio
+## 9. Creditos
+
+Criado e desenvolvido por **Gustavo Moreira Alves**  
+Engenharia de Producao - UFES  
+Fundacao: 10 de abril de 2026
+
+## Licenca
+
+Este projeto esta licenciado sob a Licenca MIT. Consulte o arquivo LICENSE para mais detalhes.
