@@ -1,6 +1,8 @@
 # ATHENA - Interface Web
 
-Este projeto agora possui dois modos de uso:
+ATHENA – Artificial Tactical Heuristic Engine. IA pessoal construída do zero com NumPy, capaz de aprender, raciocinar e evoluir via feedback em tempo real.
+
+Este projeto possui dois modos de uso:
 
 - Terminal: continua funcionando normalmente via main.py
 - Web: chat com Flask em página única responsiva
@@ -23,8 +25,8 @@ Este projeto agora possui dois modos de uso:
 ## Login padrão
 
 - Definido via variáveis de ambiente no arquivo .env local:
-   - ATHENA_USUARIO
-   - ATHENA_SENHA
+  - ATHENA_USUARIO
+  - ATHENA_SENHA
 
 ## Persistência de dados
 
