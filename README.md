@@ -1,40 +1,80 @@
-# ATHENA - Interface Web
+Artificial Tactical Heuristic Engine
 
-ATHENA – Artificial Tactical Heuristic Engine. IA pessoal construída do zero com NumPy, capaz de aprender, raciocinar e evoluir via feedback em tempo real.
+Scientia et Ratio — Conhecimento e Razão
 
-Este projeto possui dois modos de uso:
+ATHENA é uma Inteligência Artificial pessoal desenvolvida por Gustavo Moreira Alves. O projeto foi construído do zero utilizando Python e NumPy, com capacidade de aprendizado em tempo real, tomada de decisões lógicas e evolução contínua por meio de feedback do usuário.
 
-- Terminal: continua funcionando normalmente via main.py
-- Web: chat com Flask em página única responsiva
+🚀 Funcionalidades
+🧮 Rede neural desenvolvida do zero com NumPy
+📚 Aprendizado online em tempo real
+🧠 Memória persistente em JSON
+🔤 Tokenização dinâmica para português brasileiro
+📊 Similaridade por cosseno para geração de respostas
+🌐 Interface web com Flask
+💻 Interface em terminal
+📈 Expansão automática do vocabulário
+🔐 Proteção de credenciais por variáveis de ambiente
+🛠️ Tecnologias Utilizadas
+Python
+NumPy
+Flask
+JSON
+HTML e CSS
+📂 Estrutura do Projeto
 
-## Como rodar a interface web
+ATHENA/
+├── aprendizado.py
+├── memoria.py
+├── rede_neural.py
+├── tokenizador.py
+├── servidor.py
+├── main.py
+├── templates/
+├── data/
+├── requirements.txt
+├── README.md
+└── .gitignore
 
-1. pip install -r requirements.txt
-2. Crie o .env local a partir do exemplo:
-   - Windows (PowerShell): Copy-Item .env.example .env
-   - Linux/macOS: cp .env.example .env
-   - Ajuste usuário e senha no arquivo .env
-3. python servidor.py
-4. Acesse http://localhost:5000 no navegador
-5. Para acessar pelo iPhone de fora de casa, instale o ngrok:
-   - Baixe em ngrok.com
-   - Execute: ngrok http 5000
-   - Acesse o endereço https://xxxx.ngrok.io no Safari do iPhone
-   - Toque em "Compartilhar" > "Adicionar à Tela de Início" para instalar como app
+▶️ Como Executar
+1️⃣ Clonar o repositório
 
-## Login padrão
+git clone https://github.com/gustavomoreiraalves16-dev/ATHENA.git
 
-- Definido via variáveis de ambiente no arquivo .env local:
-  - ATHENA_USUARIO
-  - ATHENA_SENHA
+cd ATHENA
 
-## Persistência de dados
+2️⃣ Instalar as dependências
 
-A interface web e o modo terminal compartilham os mesmos arquivos na pasta data/:
+pip install -r requirements.txt
 
-- data/memoria.json
-- data/vocabulario.json
-- data/pesos.json
-- data/treino.json
+3️⃣ Executar a ATHENA
+💻 Modo Terminal
 
-Assim, o aprendizado e o histórico permanecem entre sessões de terminal e web.
+python main.py
+
+🌐 Interface Web
+
+python servidor.py
+
+Acesse no navegador:
+http://localhost:5000
+
+🔐 Segurança
+
+Credenciais sensíveis não são armazenadas no código-fonte. Configure-as por meio de variáveis de ambiente ou de um arquivo .env.
+
+📌 Status do Projeto
+
+🚧 Em desenvolvimento contínuo.
+
+👨‍💻 Autor
+
+Gustavo Moreira Alves
+🎓 Engenharia de Produção – UFES
+🤖 Inteligência Artificial | Ciência de Dados | Otimização
+🔗 GitHub: https://github.com/gustavomoreiraalves16-dev
+
+📜 Licença
+
+Este projeto está licenciado sob a Licença MIT.
+
+ATHENA — Scientia et Ratio.
