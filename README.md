@@ -29,7 +29,7 @@ python main.py
 
 📌 Observação
 
-A interface web não está totalmente incluída neste repositório por conter configurações sensíveis.
+A interface web está completa neste repositório (`servidor.py` + `templates/`). As credenciais de acesso ficam fora do repositório, em um arquivo `.env` local que não é versionado. Use `.env.example` como base para configurar o seu.
 
 👨‍💻 Autor
 
