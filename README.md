@@ -1,13 +1,13 @@
 🧠 ATHENA
 Artificial Tactical Heuristic Engine
 
-ATHENA é uma Inteligência Artificial desenvolvida do zero em Python, focada em tomada de decisões racionais, aprendizado contínuo e evolução baseada em feedback do usuário.
+ATHENA é uma Inteligência Artificial desenvolvida do zero em Python, com foco em aprendizado contínuo, tomada de decisões e evolução baseada em feedback do usuário.
 
-O projeto foi construído sem uso de frameworks de IA prontos, utilizando apenas lógica, matemática e NumPy.
+Diferente de abordagens tradicionais, este projeto não utiliza frameworks de IA prontos — toda a lógica foi construída manualmente utilizando NumPy e fundamentos matemáticos.
 
-🚀 O que a ATHENA faz?
+🚀 O que a ATHENA faz
 Aprende com o usuário em tempo real
-Ajusta seu comportamento com base em feedback
+Ajusta suas respostas com base em feedback
 Processa linguagem natural em português
 Armazena memória de interações
 Evolui continuamente conforme o uso
@@ -24,12 +24,7 @@ NumPy
 Flask
 ▶️ Como executar
 
-Instale as dependências:
-
 pip install -r requirements.txt
-
-Execute a IA:
-
 python main.py
 
 📌 Observação
@@ -39,10 +34,9 @@ A interface web não está totalmente incluída neste repositório por conter co
 👨‍💻 Autor
 
 Gustavo Moreira Alves
-Engenharia de Produção | Inteligência Artificial
 
 📜 Licença
 
-MIT License
+MIT
 
-ATHENA — Scientia et Ratio.
+ATHENA — Scientia et Ratio
