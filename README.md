@@ -1,5 +1,5 @@
 # ⚡ ATHENA
-### Artificial Tactical Heuristic Engine
+### Artificial Tactical Heuristic Engine for Networked Agents
 > *Scientia et Ratio - Conhecimento e Razão*
 
 ![Python](https://img.shields.io/badge/Python-3.x-3776AB?logo=python&logoColor=white)

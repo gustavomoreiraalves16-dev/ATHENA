@@ -28,24 +28,24 @@ ARQ_TREINO = "data/treino.json"
 def exibir_tela_inicial() -> None:
     print(
         """
-=========================================
-            A T H E N A
-=========================================
-  Artificial Tactical Heuristic Engine
+=============================================================
+                         A T H E N A
+=============================================================
+  Artificial Tactical Heuristic Engine for Networked Agents
   Criador : Gustavo Moreira Alves
   Fundação: 10 de abril de 2026
 
-          "Scientia et Ratio"
-          Conhecimento e Razão
-=========================================
+                     "Scientia et Ratio"
+                    Conhecimento e Razão
+=============================================================
   Inicializando módulos...
   ✔ Motor de Linguagem
   ✔ Memória e Aprendizado
   ✔ Base de Conhecimento
   ✔ Interface de Comando
-=========================================
+=============================================================
   ATHENA está pronta.
-=========================================
+=============================================================
 """.strip("\n")
     )
 
