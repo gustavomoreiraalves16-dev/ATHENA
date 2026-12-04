@@ -18,3 +18,8 @@ data/
 # Arquivos do sistema
 .DS_Store
 Thumbs.db
+
+# Temporários e screenshots
+*.tmp
+.tmp_cookies.txt
+ATHENA PRINT*.png

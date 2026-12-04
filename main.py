@@ -10,10 +10,11 @@ if hasattr(sys.stderr, "reconfigure"):
 
 from aprendizado import AprendizadoOnline
 from memoria import MemoriaAthena
-from rede_neural import RedeNeural
+from processador_texto import extrair_texto_pdf, extrair_texto_txt, treinar_texto_longo
+from transformer import AthenaTransformer
 from tokenizador import Tokenizador
 
-VERSAO = "1.0.0"
+VERSAO = "3.0.0-gpt2"
 FUNDACAO = "10 de abril de 2026"
 CRIADOR = "Gustavo Moreira Alves"
 LEMA = "Scientia et Ratio"
@@ -93,7 +94,7 @@ def formatar_resultado_busca(resultado: Dict[str, List[dict]]) -> str:
     return "\n".join(linhas)
 
 
-def salvar_tudo(tokenizador: Tokenizador, rede: RedeNeural, memoria: MemoriaAthena, aprendizado: AprendizadoOnline) -> None:
+def salvar_tudo(tokenizador: Tokenizador, rede: AthenaTransformer, memoria: MemoriaAthena, aprendizado: AprendizadoOnline) -> None:
     tokenizador.salvar_vocab(ARQ_VOCAB)
     rede.salvar_pesos(ARQ_PESOS)
     memoria.salvar()
@@ -109,12 +110,7 @@ def iniciar_componentes() -> tuple:
     vocab_carregado = tokenizador.carregar_vocab(ARQ_VOCAB)
     memoria_carregada = memoria.carregar()
 
-    dim_base = max(8, tokenizador.tamanho_vocab)
-    rede = RedeNeural(
-        tamanhos_camadas=[dim_base, 64, dim_base],
-        ativacoes=["relu", "sigmoid"],
-        taxa_aprendizado=0.08,
-    )
+    rede = AthenaTransformer(max(8, tokenizador.tamanho_vocab))
     pesos_carregados = rede.carregar_pesos(ARQ_PESOS)
 
     aprendizado = AprendizadoOnline(
@@ -145,24 +141,45 @@ def iniciar_componentes() -> tuple:
     }
 
 
-def exibir_status(memoria: MemoriaAthena, rede: RedeNeural, estado_carga: Dict[str, bool]) -> None:
+def exibir_status(memoria: MemoriaAthena, rede: AthenaTransformer, estado_carga: Dict[str, bool]) -> None:
     print("\nSTATUS DA ATHENA")
     print(f"Versão: {VERSAO}")
     print(f"Fundação: {FUNDACAO}")
     print(f"Criador: {CRIADOR}")
     print(f"Total de memórias: {memoria.total_memorias()}")
-    print(f"Parâmetros (pesos+biases): {rede.contar_parametros()}")
+    print(f"Parâmetros do Transformer: {rede.contar_parametros():,}")
     print(f"Vocabulário carregado: {'sim' if estado_carga['vocab_carregado'] else 'não'}")
     print(f"Memória carregada: {'sim' if estado_carga['memoria_carregada'] else 'não'}")
     print(f"Pesos carregados: {'sim' if estado_carga['pesos_carregados'] else 'não'}")
     print(f"Histórico de treino carregado: {'sim' if estado_carga['treino_carregado'] else 'não'}")
 
 
+def extrair_texto_para_treinamento(caminho_arquivo: str) -> str:
+    """Lê arquivos suportados para o comando de treino longo."""
+    extensao = os.path.splitext(caminho_arquivo)[1].lower()
+
+    if extensao == ".pdf":
+        return extrair_texto_pdf(caminho_arquivo)
+    if extensao == ".txt":
+        return extrair_texto_txt(caminho_arquivo)
+
+    raise ValueError("Formato não suportado. Use arquivos .txt ou .pdf.")
+
+
+def executar_treinamento_longo_terminal(texto: str, aprendizado: AprendizadoOnline, origem: str = "texto") -> int:
+    """Executa treino em chunks exibindo progresso no terminal."""
+
+    def callback_progresso(indice_atual: int, total_chunks: int, _chunk: str) -> None:
+        print(f"[ATHENA] Treinando chunk {indice_atual}/{total_chunks}...")
+
+    return treinar_texto_longo(texto, aprendizado, callback_progresso, origem=origem)
+
+
 def loop_principal() -> None:
     exibir_tela_inicial()
     tokenizador, memoria, rede, aprendizado, estado_carga = iniciar_componentes()
 
-    print("\nDigite uma mensagem ou use comandos (!aprender, !lembrar, !status, !sobre, !sair).")
+    print("\nDigite uma mensagem ou use comandos (!aprender, !treinar, !lembrar, !status, !sobre, !sair).")
 
     while True:
         entrada = input("\nVocê: ").strip()
@@ -173,6 +190,44 @@ def loop_principal() -> None:
             salvar_tudo(tokenizador, rede, memoria, aprendizado)
             print("\nATHENA: Até breve. Conhecimento preservado para a próxima sessão.")
             break
+
+        if entrada.lower().startswith("!treinar"):
+            conteudo_treino = entrada[len("!treinar"):].strip()
+            if not conteudo_treino:
+                print("ATHENA: Use !treinar [texto longo] ou !treinar arquivo [caminho].")
+                continue
+
+            try:
+                origem_treino = "texto"
+                if conteudo_treino.lower().startswith("arquivo "):
+                    caminho_arquivo = conteudo_treino[len("arquivo "):].strip().strip('"')
+                    if not caminho_arquivo:
+                        print("ATHENA: Use o formato !treinar arquivo [caminho].")
+                        continue
+
+                    caminho_arquivo = os.path.expanduser(caminho_arquivo)
+                    if not os.path.exists(caminho_arquivo):
+                        print("ATHENA: Arquivo não encontrado no caminho informado.")
+                        continue
+
+                    print("[ATHENA] Processando arquivo...")
+                    texto_longo = extrair_texto_para_treinamento(caminho_arquivo)
+                    origem_treino = "pdf" if caminho_arquivo.lower().endswith(".pdf") else "texto"
+                else:
+                    texto_longo = conteudo_treino
+
+                total_chunks = executar_treinamento_longo_terminal(texto_longo, aprendizado, origem=origem_treino)
+                memoria.registrar_conversa(
+                    entrada,
+                    f"Treinamento concluído. {total_chunks} chunks absorvidos.",
+                    feedback="s",
+                )
+                salvar_tudo(tokenizador, rede, memoria, aprendizado)
+                print(f"[ATHENA] Treinamento concluído. {total_chunks} chunks absorvidos.")
+            except Exception as erro:
+                print(f"ATHENA: Falha ao treinar texto longo: {erro}")
+
+            continue
 
         if entrada.lower().startswith("!aprender"):
             conteudo = entrada[len("!aprender"):].strip()

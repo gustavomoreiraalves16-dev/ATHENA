@@ -1,31 +1,36 @@
 import os
 import re
 import secrets
+import tempfile
 import threading
-from typing import Dict, Tuple
+from typing import Any, Dict, Tuple
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 
 from aprendizado import AprendizadoOnline
 from memoria import MemoriaAthena
-from rede_neural import RedeNeural
+from processador_texto import extrair_texto_pdf, extrair_texto_txt, quebrar_em_chunks, treinar_texto_longo
+from transformer import AthenaTransformer
 from tokenizador import Tokenizador
 
-VERSAO = "1.1.0-web"
+VERSAO = "3.0.0-gpt2"
 LEMA = "Scientia et Ratio"
+FUNDACAO = "10 de abril de 2026"
 
 ARQ_VOCAB = "data/vocabulario.json"
 ARQ_PESOS = "data/pesos.json"
 ARQ_MEMORIA = "data/memoria.json"
 ARQ_TREINO = "data/treino.json"
+PASTA_UPLOADS_TEMP = os.path.join("data", "uploads_temp")
+EXTENSOES_SUPORTADAS = {".pdf", ".txt"}
 
 load_dotenv()
 USUARIO_ACESSO = os.getenv("ATHENA_USUARIO")
 SENHA_ACESSO = os.getenv("ATHENA_SENHA")
 
 
-def iniciar_componentes() -> Tuple[Tokenizador, MemoriaAthena, RedeNeural, AprendizadoOnline]:
+def iniciar_componentes() -> Tuple[Tokenizador, MemoriaAthena, AthenaTransformer, AprendizadoOnline]:
     """Inicializa os mesmos componentes usados no modo terminal, apontando para data/."""
     os.makedirs("data", exist_ok=True)
 
@@ -35,12 +40,7 @@ def iniciar_componentes() -> Tuple[Tokenizador, MemoriaAthena, RedeNeural, Apren
     tokenizador.carregar_vocab(ARQ_VOCAB)
     memoria.carregar()
 
-    dim_base = max(8, tokenizador.tamanho_vocab)
-    rede = RedeNeural(
-        tamanhos_camadas=[dim_base, 64, dim_base],
-        ativacoes=["relu", "sigmoid"],
-        taxa_aprendizado=0.08,
-    )
+    rede = AthenaTransformer(max(8, tokenizador.tamanho_vocab))
     pesos_carregados = rede.carregar_pesos(ARQ_PESOS)
 
     aprendizado = AprendizadoOnline(
@@ -66,7 +66,7 @@ def iniciar_componentes() -> Tuple[Tokenizador, MemoriaAthena, RedeNeural, Apren
     return tokenizador, memoria, rede, aprendizado
 
 
-def salvar_tudo(tokenizador: Tokenizador, rede: RedeNeural, memoria: MemoriaAthena, aprendizado: AprendizadoOnline) -> None:
+def salvar_tudo(tokenizador: Tokenizador, rede: AthenaTransformer, memoria: MemoriaAthena, aprendizado: AprendizadoOnline) -> None:
     """Persiste vocabulário, pesos, memória e exemplos no mesmo formato JSON existente."""
     tokenizador.salvar_vocab(ARQ_VOCAB)
     rede.salvar_pesos(ARQ_PESOS)
@@ -108,6 +108,101 @@ app.secret_key = os.getenv("ATHENA_FLASK_SECRET", secrets.token_hex(24))
 
 TOKENIZADOR, MEMORIA, REDE, APRENDIZADO = iniciar_componentes()
 LOCK_MODELO = threading.Lock()
+LOCK_TREINOS = threading.Lock()
+TREINOS_ARQUIVO: Dict[str, Dict[str, Any]] = {}
+
+
+def arquivo_suportado(nome_arquivo: str) -> bool:
+    """Valida extensões aceitas para treinamento por upload."""
+    extensao = os.path.splitext((nome_arquivo or ""))[1].lower()
+    return extensao in EXTENSOES_SUPORTADAS
+
+
+def extrair_texto_arquivo(caminho_arquivo: str) -> str:
+    """Despacha a leitura conforme a extensão do arquivo enviado."""
+    extensao = os.path.splitext(caminho_arquivo)[1].lower()
+    if extensao == ".pdf":
+        return extrair_texto_pdf(caminho_arquivo)
+    if extensao == ".txt":
+        return extrair_texto_txt(caminho_arquivo)
+    raise ValueError("Formato de arquivo não suportado.")
+
+
+def salvar_upload_temporario(arquivo) -> str:
+    """Persiste o upload em arquivo temporário para permitir extração por caminho."""
+    os.makedirs(PASTA_UPLOADS_TEMP, exist_ok=True)
+    sufixo = os.path.splitext((arquivo.filename or ""))[1].lower()
+
+    with tempfile.NamedTemporaryFile(delete=False, suffix=sufixo, dir=PASTA_UPLOADS_TEMP) as temporario:
+        arquivo.save(temporario.name)
+        return temporario.name
+
+
+def atualizar_status_treino(id_treino: str, **campos: Any) -> None:
+    """Atualiza estado do treino em memória para consulta pela interface web."""
+    with LOCK_TREINOS:
+        if id_treino not in TREINOS_ARQUIVO:
+            return
+        TREINOS_ARQUIVO[id_treino].update(campos)
+
+
+def executar_treino_arquivo(id_treino: str, caminho_temporario: str) -> None:
+    """Processa o arquivo enviado e executa o treino em segundo plano."""
+    try:
+        origem_treino = "pdf" if caminho_temporario.lower().endswith(".pdf") else "texto"
+        atualizar_status_treino(
+            id_treino,
+            status="processando",
+            mensagem="Processando arquivo...",
+            percentual=3,
+        )
+        texto = extrair_texto_arquivo(caminho_temporario)
+        chunks_previstos = quebrar_em_chunks(texto)
+        if not chunks_previstos:
+            raise ValueError("O arquivo não contém texto legível para treinamento.")
+
+        atualizar_status_treino(
+            id_treino,
+            status="processando",
+            mensagem="Processando arquivo...",
+            percentual=4,
+            total_chunks=len(chunks_previstos),
+            chunks_concluidos=0,
+        )
+
+        def callback_progresso(indice_atual: int, total_chunks: int, _chunk: str) -> None:
+            percentual = 5 + int(((indice_atual - 1) / max(1, total_chunks)) * 90)
+            atualizar_status_treino(
+                id_treino,
+                status="treinando",
+                mensagem=f"Treinando chunk {indice_atual}/{total_chunks}...",
+                percentual=min(percentual, 95),
+                total_chunks=total_chunks,
+                chunks_concluidos=indice_atual - 1,
+            )
+
+        with LOCK_MODELO:
+            total_chunks = treinar_texto_longo(texto, APRENDIZADO, callback_progresso, origem=origem_treino)
+            salvar_tudo(TOKENIZADOR, REDE, MEMORIA, APRENDIZADO)
+
+        atualizar_status_treino(
+            id_treino,
+            status="concluido",
+            mensagem=f"Treinamento concluído. {total_chunks} chunks absorvidos pela ATHENA.",
+            percentual=100,
+            total_chunks=total_chunks,
+            chunks_concluidos=total_chunks,
+        )
+    except Exception as erro:
+        atualizar_status_treino(
+            id_treino,
+            status="erro",
+            mensagem=f"Falha no treinamento: {erro}",
+            percentual=100,
+        )
+    finally:
+        if os.path.exists(caminho_temporario):
+            os.remove(caminho_temporario)
 
 
 @app.before_request
@@ -121,7 +216,13 @@ def proteger_rotas() -> None:
     if autenticado:
         return
 
-    if request.path.startswith("/mensagem") or request.path.startswith("/feedback") or request.path.startswith("/status"):
+    if (
+        request.path.startswith("/mensagem")
+        or request.path.startswith("/feedback")
+        or request.path.startswith("/status")
+        or request.path.startswith("/treinar-arquivo")
+        or request.path.startswith("/progresso-treinamento")
+    ):
         return jsonify({"erro": "não autenticado"}), 401
 
     return redirect(url_for("login"))
@@ -164,6 +265,101 @@ def home() -> str:
     return render_template("index.html", modo_login=False, lema=LEMA)
 
 
+def processar_comando_aprender(conteudo: str) -> Tuple[str, float]:
+    """Processa comando !aprender [conteúdo]."""
+    if not conteudo:
+        return "Use o formato !aprender [conteúdo]", 0.0
+    
+    with LOCK_MODELO:
+        loss = APRENDIZADO.aprender_conteudo(conteudo)
+        salvar_tudo(TOKENIZADOR, REDE, MEMORIA, APRENDIZADO)
+    
+    return f"Aprendizado registrado. Loss final: {loss:.6f}", 1.0
+
+
+def processar_comando_treinar(conteudo: str) -> Tuple[str, float]:
+    """Processa comando !treinar [texto longo] diretamente pela interface web."""
+    if not conteudo:
+        return "Use o formato !treinar [texto longo].", 0.0
+
+    with LOCK_MODELO:
+        total_chunks = treinar_texto_longo(conteudo, APRENDIZADO)
+        salvar_tudo(TOKENIZADOR, REDE, MEMORIA, APRENDIZADO)
+
+    return f"Treinamento concluído. {total_chunks} chunks absorvidos pela ATHENA.", 1.0
+
+
+def processar_comando_status() -> Tuple[str, float]:
+    """Processa comando !status."""
+    with LOCK_MODELO:
+        total_memorias = MEMORIA.total_memorias()
+        total_tokens = TOKENIZADOR.tamanho_vocab
+        total_pares = len(APRENDIZADO.exemplos)
+        total_params = REDE.contar_parametros()
+    
+    status_texto = (
+        f"ATHENA Status Completo\n"
+        f"• Versão: {VERSAO}\n"
+        f"• Fundação: {FUNDACAO}\n"
+        f"• Total de Memórias: {total_memorias}\n"
+        f"• Total de Tokens: {total_tokens}\n"
+        f"• Parâmetros do Transformer: {total_params:,}\n"
+        f"• Total de Pares Aprendidos: {total_pares}"
+    )
+    
+    return status_texto, 1.0
+
+
+@app.post("/treinar-arquivo")
+def treinar_arquivo():
+    """Recebe um arquivo .txt ou .pdf e inicia treino assíncrono com acompanhamento."""
+    arquivo = request.files.get("arquivo")
+    if arquivo is None or not (arquivo.filename or "").strip():
+        return jsonify({"erro": "nenhum arquivo enviado"}), 400
+
+    if not arquivo_suportado(arquivo.filename or ""):
+        return jsonify({"erro": "formato inválido; envie .txt ou .pdf"}), 400
+
+    id_treino = secrets.token_hex(8)
+    caminho_temporario = salvar_upload_temporario(arquivo)
+
+    with LOCK_TREINOS:
+        TREINOS_ARQUIVO[id_treino] = {
+            "id_treino": id_treino,
+            "status": "recebido",
+            "mensagem": "Arquivo recebido para treinamento.",
+            "percentual": 1,
+            "nome_arquivo": arquivo.filename,
+            "total_chunks": 0,
+            "chunks_concluidos": 0,
+        }
+
+    thread_treino = threading.Thread(
+        target=executar_treino_arquivo,
+        args=(id_treino, caminho_temporario),
+        daemon=True,
+    )
+    thread_treino.start()
+
+    return jsonify({
+        "id_treino": id_treino,
+        "nome_arquivo": arquivo.filename,
+        "mensagem": "Arquivo enviado. Treinamento iniciado.",
+    })
+
+
+@app.get("/progresso-treinamento/<id_treino>")
+def progresso_treinamento(id_treino: str):
+    """Retorna o estado atual de um treino iniciado por upload."""
+    with LOCK_TREINOS:
+        estado = TREINOS_ARQUIVO.get(id_treino)
+
+    if estado is None:
+        return jsonify({"erro": "treino não encontrado"}), 404
+
+    return jsonify(estado)
+
+
 @app.post("/mensagem")
 def mensagem():
     """Recebe mensagem do usuário e devolve resposta e confiança normalizada."""
@@ -173,13 +369,47 @@ def mensagem():
     if not mensagem_usuario:
         return jsonify({"erro": "mensagem vazia"}), 400
 
+    # Detecta comando !aprender
+    if mensagem_usuario.startswith("!aprender"):
+        resto = mensagem_usuario[len("!aprender"):].strip()
+        resposta_texto, confianca = processar_comando_aprender(resto)
+        return jsonify({
+            "resposta": resposta_texto,
+            "confianca": round(confianca, 2),
+            "eh_comando": True
+        })
+
+    # Detecta comando !treinar
+    if mensagem_usuario.startswith("!treinar"):
+        resto = mensagem_usuario[len("!treinar"):].strip()
+        resposta_texto, confianca = processar_comando_treinar(resto)
+        return jsonify({
+            "resposta": resposta_texto,
+            "confianca": round(confianca, 2),
+            "eh_comando": True
+        })
+    
+    # Detecta comando !status
+    if mensagem_usuario.startswith("!status"):
+        resposta_texto, confianca = processar_comando_status()
+        return jsonify({
+            "resposta": resposta_texto,
+            "confianca": round(confianca, 2),
+            "eh_comando": True
+        })
+
+    # Mensagem normal
     with LOCK_MODELO:
         resposta_bruta = APRENDIZADO.gerar_resposta(mensagem_usuario)
         resposta_texto, confianca = extrair_confianca_e_texto(resposta_bruta)
         MEMORIA.registrar_conversa(mensagem_usuario, resposta_bruta, feedback="")
         salvar_tudo(TOKENIZADOR, REDE, MEMORIA, APRENDIZADO)
 
-    return jsonify({"resposta": resposta_texto, "confianca": round(confianca, 2)})
+    return jsonify({
+        "resposta": resposta_texto,
+        "confianca": round(confianca, 2),
+        "eh_comando": False
+    })
 
 
 @app.post("/feedback")

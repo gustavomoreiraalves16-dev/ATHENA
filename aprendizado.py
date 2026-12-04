@@ -1,11 +1,14 @@
 import json
+import math
 import os
+import re
 from typing import Dict, List, Tuple
 
 import numpy as np
 
 from memoria import MemoriaAthena
-from rede_neural import RedeNeural
+from motor_linguagem import MotorLinguagem
+from transformer import AthenaTransformer
 from tokenizador import Tokenizador
 
 
@@ -23,7 +26,7 @@ class AprendizadoOnline:
     def __init__(
         self,
         tokenizador: Tokenizador,
-        rede: RedeNeural,
+        rede: AthenaTransformer,
         memoria: MemoriaAthena,
         caminho_treino: str = "data/treino.json",
         caminho_vocab: str = "data/vocabulario.json",
@@ -42,6 +45,9 @@ class AprendizadoOnline:
 
         # Sempre que o tokenizador crescer, a rede é expandida imediatamente.
         self.tokenizador.registrar_callback_vocab_cresceu(self._ao_vocab_crescer)
+
+        # Motor GPT-2 pré-treinado em português; cai para modo degradado se indisponível.
+        self.motor = MotorLinguagem()
 
     def _ao_vocab_crescer(self, tamanho_anterior: int, tamanho_atual: int) -> None:
         """
@@ -159,40 +165,190 @@ class AprendizadoOnline:
             return melhor_resposta, melhor_sim, melhor_tema
         return "", max(0.0, melhor_sim), melhor_tema
 
-    def _tokens_previstos(self, y_pred: np.ndarray, limite: float = 0.45, max_tokens: int = 12) -> List[str]:
-        """Mantido para extensões futuras. Converte saída da rede em lista de tokens."""
-        candidatos = np.argsort(y_pred)[::-1]
-        selecionados: List[str] = []
+    def _normalizar_texto(self, texto: str) -> str:
+        """Limpa espaços excedentes para evitar pares inconsistentes no treino."""
+        return " ".join((texto or "").strip().split())
 
-        for idx in candidatos:
-            if y_pred[idx] < limite:
-                continue
-            token = self.tokenizador.id_para_token.get(int(idx), Tokenizador.UNK)
-            if token in (Tokenizador.PAD, Tokenizador.UNK):
-                continue
-            selecionados.append(token)
-            if len(selecionados) >= max_tokens:
-                break
+    def _dividir_em_sentencas(self, texto: str) -> List[str]:
+        """Separa o texto em sentenças curtas preservando pontuação final quando possível."""
+        texto_normalizado = self._normalizar_texto(texto)
+        if not texto_normalizado:
+            return []
 
-        return selecionados
+        sentencas = [parte.strip() for parte in re.split(r"(?<=[.!?])\s+", texto_normalizado) if parte.strip()]
+        return sentencas if sentencas else [texto_normalizado]
+
+    def _palavras_importantes(self, texto: str, limite: int = 6) -> List[str]:
+        """
+        Seleciona palavras mais informativas usando pontuação composta TF-IDF aproximada.
+
+        Componentes da pontuação:
+        - TF: frequência da palavra no texto atual, com amortecimento logarítmico para
+          reduzir viés de termos muito repetidos.
+        - IDF aproximada: calculada contra os últimos 150 pares do corpus local;
+          palavras raras nos exemplos aprendidos recebem peso maior.
+        - Bônus de comprimento: termos técnicos e específicos costumam ser mais longos;
+          limitado a 15 caracteres para evitar tokens ruidosos.
+        """
+        stopwords = {
+            "a", "o", "as", "os", "um", "uma", "uns", "umas", "de", "da", "do", "das", "dos",
+            "e", "é", "em", "no", "na", "nos", "nas", "para", "por", "com", "sem", "que", "se",
+            "ao", "aos", "à", "às", "como", "mais", "menos", "muito", "muita", "muitos", "muitas",
+            "sobre", "entre", "ser", "ter", "foi", "são", "era", "sua", "seu", "suas", "seus",
+            "este", "esta", "esse", "essa", "isto", "isso", "aquele", "aquela", "também", "já",
+        }
+
+        tokens = self.tokenizador.tokenizar(texto)
+        total_tokens = max(1, len(tokens))
+
+        # Conta frequência de cada candidato no texto atual (componente TF).
+        contagem_texto: Dict[str, int] = {}
+        for token in tokens:
+            if len(token) <= 2 or token in stopwords:
+                continue
+            contagem_texto[token] = contagem_texto.get(token, 0) + 1
+
+        if not contagem_texto:
+            return []
+
+        candidatos_unicos = list(contagem_texto.keys())
+
+        # Estima frequência dos candidatos no corpus local usando os últimos 150 pares.
+        # Verificação por substring é mais rápida que tokenizar cada exemplo novamente.
+        exemplos_recentes = self.exemplos[-150:] if self.exemplos else []
+        num_docs = max(1, len(exemplos_recentes))
+        freq_corpus: Dict[str, int] = {}
+        for exemplo in exemplos_recentes:
+            texto_exemplo = exemplo.get("entrada", "").lower()
+            for token in candidatos_unicos:
+                if token in texto_exemplo:
+                    freq_corpus[token] = freq_corpus.get(token, 0) + 1
+
+        # Calcula pontuação composta: TF × IDF + bônus de comprimento.
+        pontuacoes: Dict[str, float] = {}
+        for token in candidatos_unicos:
+            # TF com amortecimento logarítmico.
+            tf = math.log(1 + contagem_texto[token]) / math.log(1 + total_tokens)
+
+            # IDF: log((N+1) / (df+1)) — fórmula suavizada para evitar divisão por zero.
+            df = freq_corpus.get(token, 0)
+            idf = math.log((1 + num_docs) / (1 + df))
+
+            # Bônus de comprimento normalizado a [0, 1].
+            bonus_comprimento = min(len(token), 15) / 15.0
+
+            pontuacoes[token] = (tf * idf) + (bonus_comprimento * 0.25)
+
+        # Retorna os candidatos com maior pontuação, do mais ao menos relevante.
+        candidatos_ordenados = sorted(candidatos_unicos, key=lambda t: -pontuacoes[t])
+        return candidatos_ordenados[:limite]
+
+    def _resumir_sentenca_para_entrada(self, sentenca: str) -> str:
+        """Cria uma consulta curta a partir das palavras mais importantes da sentença."""
+        palavras = self._palavras_importantes(sentenca, limite=6)
+        if palavras:
+            return " ".join(palavras)
+
+        tokens = self.tokenizador.tokenizar(sentenca)
+        return " ".join(tokens[:6]) if tokens else sentenca.strip()
+
+    def _gerar_pares_do_conteudo(self, conteudo: str) -> List[Tuple[str, str]]:
+        """Extrai pares pergunta-resposta automáticos a partir do texto informado."""
+        texto = self._normalizar_texto(conteudo)
+        if not texto:
+            return []
+
+        tokens = self.tokenizador.tokenizar(texto)
+        if len(tokens) < 15:
+            tema = " ".join(tokens[:3]).strip() or texto[:40].strip()
+            return [
+                (f"O que você sabe sobre {tema}?", texto),
+                (tema, texto),
+            ]
+
+        pares: List[Tuple[str, str]] = []
+        for sentenca in self._dividir_em_sentencas(texto):
+            tokens_sentenca = self.tokenizador.tokenizar(sentenca)
+            if not tokens_sentenca:
+                continue
+            entrada_resumida = self._resumir_sentenca_para_entrada(sentenca)
+            if entrada_resumida:
+                pares.append((entrada_resumida, sentenca))
+
+        # Se nada útil foi extraído por sentença, cria fallback com o texto integral.
+        if not pares:
+            tema = " ".join(tokens[:3]).strip() or texto[:40].strip()
+            pares.append((f"O que você sabe sobre {tema}?", texto))
+
+        return pares
+
+    def _buscar_conteudo_estudos(self, pergunta: str) -> str:
+        """Retorna o conteúdo bruto mais relevante dos estudos para a pergunta dada."""
+        palavras_busca = self._palavras_importantes(pergunta, limite=5)
+        if not palavras_busca:
+            return ""
+
+        melhor_conteudo = ""
+        melhor_pontuacao = 0
+
+        for palavra in palavras_busca:
+            resultado = self.memoria.buscar(palavra)
+            for estudo in resultado.get("estudos", []):
+                conteudo = self._normalizar_texto(estudo.get("conteudo", ""))
+                if not conteudo:
+                    continue
+
+                conteudo_minusculo = conteudo.lower()
+                pontuacao = sum(1 for termo in palavras_busca if termo.lower() in conteudo_minusculo)
+                if pontuacao > melhor_pontuacao:
+                    melhor_pontuacao = pontuacao
+                    melhor_conteudo = conteudo
+
+        return melhor_conteudo
+
+    def _buscar_resposta_em_estudos(self, pergunta: str) -> str:
+        """Procura conteúdo relevante nos estudos e retorna mensagem formatada."""
+        conteudo = self._buscar_conteudo_estudos(pergunta)
+        if conteudo:
+            return f"Encontrei isso nos meus estudos: {conteudo}"
+        return ""
 
     def gerar_resposta(self, pergunta: str) -> str:
         """
-        Gera resposta por similaridade cosseno com pares já aprendidos.
+        Gera resposta com abordagem híbrida GPT-2 + recuperação por similaridade.
 
-        Estratégia híbrida:
-        1. Vetoriza a pergunta sem expandir vocab (geração não aprende palavras novas).
-        2. Calcula similaridade cosseno com todas as entradas armazenadas.
-        3. Se encontrar par similar acima do limiar, retorna a resposta com confiança.
-        4. Se não encontrar, retorna frase honesta com o tema mais próximo.
+        Fluxo:
+        1. Calcula similaridade cosseno da pergunta com pares conhecidos.
+        2. Se confiança >= 0.85: usa resposta memorizada (alta confiança).
+        3. Usa GPT-2 português com contexto dos estudos relevantes da memória.
+        4. Fallback: busca formatada nos estudos registrados.
+        5. Fallback final: melhor similaridade abaixo do limiar ou mensagem honesta.
         """
         ids = self.tokenizador.codificar(pergunta, expandir_vocab=False)
         self._garantir_dimensao_rede()
         tamanho = self.tokenizador.tamanho_vocab
         vetor_pergunta = self._vetor_bag_of_words_ids(ids, tamanho)
 
-        # 1) Busca por similaridade nos pares conhecidos.
+        # 1) Busca por similaridade nos pares conhecidos
         resposta, confianca, tema_mais_proximo = self._encontrar_resposta_similar(vetor_pergunta)
+
+        # 2) Se confiança >= 0.85: usa diretamente a resposta memorizada
+        if resposta and confianca >= 0.85:
+            confianca_pct = int(round(confianca * 100))
+            return f"ATHENA (confiança: {confianca_pct}%): {resposta}"
+
+        # 3) Usa GPT-2 com contexto dos estudos relevantes da memória da ATHENA
+        contexto = self._buscar_conteudo_estudos(pergunta)
+        texto_gpt2 = self.motor.gerar_resposta(pergunta, contexto_athena=contexto or None)
+        if texto_gpt2:
+            return f"ATHENA (gerado): {texto_gpt2}"
+
+        # 4) Tenta recuperar conteúdo relevante da memória de estudos
+        resposta_estudo = self._buscar_resposta_em_estudos(pergunta)
+        if resposta_estudo:
+            return resposta_estudo
+
+        # 5) Fallback: usa melhor resultado de similaridade (mesmo abaixo de 0.85)
         if resposta:
             confianca_pct = int(round(max(0.0, min(1.0, confianca)) * 100))
             return f"ATHENA (confiança: {confianca_pct}%): {resposta}"
@@ -210,24 +366,21 @@ class AprendizadoOnline:
         epocas: int = 20,
         registrar_exemplo: bool = True,
     ) -> float:
-        """Treina a rede em um par entrada-saída e retorna a última perda."""
+        """Treina o Transformer em um par entrada-saída com cross-entropy loss."""
         self._iniciar_lote()
         try:
-            # 1) Codifica entrada e saída primeiro (pode crescer vocabulário e rede).
-            ids_x = self.tokenizador.codificar(entrada_texto, expandir_vocab=True)
-            ids_y = self.tokenizador.codificar(saida_texto, expandir_vocab=True)
+            # 1) Codifica entrada e saída (pode expandir vocabulário e o Transformer)
+            ids_entrada = self.tokenizador.codificar(entrada_texto, expandir_vocab=True)
+            ids_saida = self.tokenizador.codificar(saida_texto, expandir_vocab=True)
 
-            # 2) Garante dimensão final única antes de qualquer train_step.
+            # 2) Garante que o Transformer está sincronizado com o vocab atual
             self._garantir_dimensao_rede()
-            tamanho_final = self.tokenizador.tamanho_vocab
 
-            # 3) Vetoriza os dois lados com a MESMA dimensão final.
-            x = self._vetor_bag_of_words_ids(ids_x, tamanho_final)
-            y = self._vetor_bag_of_words_ids(ids_y, tamanho_final)
+            # 3) Concatena entrada + saída como sequência LM contínua.
+            # O Transformer aprende a prever cada próximo token dado o contexto anterior.
+            ids_seq = ids_entrada + ids_saida
 
-            ultima_loss = 0.0
-            for _ in range(max(1, epocas)):
-                ultima_loss = self.rede.train_step(x.reshape(1, -1), y.reshape(1, -1))
+            ultima_loss = self.rede.treinar_sequencia(ids_seq, epocas=max(1, epocas))
 
             if registrar_exemplo:
                 self.exemplos.append({"entrada": entrada_texto, "saida": saida_texto})
@@ -239,29 +392,33 @@ class AprendizadoOnline:
         """Ajusta pesos imediatamente quando usuário marca resposta como ruim."""
         return self.treinar_par(pergunta, resposta_correta, epocas=35)
 
-    def aprender_conteudo(self, conteudo: str) -> float:
-        """Ensino explícito via comando !aprender."""
-        self.memoria.adicionar_estudo(conteudo)
-        self.memoria.adicionar_fato(conteudo)
-        return self.treinar_par(conteudo, conteudo, epocas=25)
-
-    def restaurar_treino_historico(self, limite: int = 500) -> Tuple[int, float]:
+    def aprender_conteudo(self, conteudo: str, origem: str = "texto") -> float:
         """
-        Reaplica treino dos exemplos salvos para reforço ao iniciar.
+        Ensina conteúdo gerando pares automáticos em vez de treinar o texto contra ele mesmo.
 
-        Em bases grandes, usamos limite para preservar performance.
+        Regras:
+        - Conteúdos curtos viram pares diretos de pergunta-resposta.
+        - Conteúdos longos geram pares por sentença com entradas resumidas.
+        - Chunks de PDF também são salvos integralmente em estudos para busca futura.
         """
-        if not self.exemplos:
-            return 0, 0.0
+        texto = self._normalizar_texto(conteudo)
+        if not texto:
+            raise ValueError("Conteúdo vazio não pode ser aprendido.")
 
-        usados = self.exemplos[-limite:]
+        pares = self._gerar_pares_do_conteudo(texto)
+        if not pares:
+            raise ValueError("Não foi possível extrair pares de aprendizado do conteúdo informado.")
+
+        tokens = self.tokenizador.tokenizar(texto)
+        if len(tokens) < 15:
+            self.memoria.adicionar_fato(texto)
+
+        if origem.lower() == "pdf":
+            self.memoria.adicionar_estudo(texto)
+
         ultima_loss = 0.0
-        for exemplo in usados:
-            ultima_loss = self.treinar_par(
-                exemplo["entrada"],
-                exemplo["saida"],
-                epocas=2,
-                registrar_exemplo=False,
-            )
+        for entrada, saida in pares:
+            ultima_loss = self.treinar_par(entrada, saida, epocas=25)
 
-        return len(usados), ultima_loss
+        return ultima_loss
+

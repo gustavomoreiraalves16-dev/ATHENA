@@ -264,6 +264,11 @@
       border-bottom-left-radius: 6px;
     }
 
+    .msg.athena.comando {
+      background: #2a2000;
+      border-color: #5a4000;
+    }
+
     .confianca {
       margin-top: 5px;
       color: var(--muted);
@@ -355,25 +360,231 @@
       bottom: 0;
     }
 
-    .rodape-input input {
+    .bloco-mensagem {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .rodape-input textarea {
       flex: 1;
       border-radius: 13px;
       border: 1px solid #313131;
       background: #101010;
       color: var(--text);
       font-size: 1rem;
-      padding: 14px 12px;
-      min-height: 48px;
+      padding: 13px 12px;
+      min-height: 52px;
+      max-height: 180px;
       outline: none;
+      resize: none;
+      overflow-y: auto;
+      line-height: 1.45;
+      font-family: inherit;
     }
 
-    .rodape-input input:focus {
+    .rodape-input textarea:focus {
       border-color: var(--gold);
       box-shadow: 0 0 0 3px rgba(201, 168, 76, 0.2);
     }
 
+    .btn-anexo {
+      width: 50px;
+      min-width: 50px;
+      min-height: 50px;
+      border-radius: 14px;
+      border: 1px solid #343434;
+      background: #151515;
+      color: var(--gold-strong);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.25rem;
+      cursor: pointer;
+      user-select: none;
+      transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+    }
+
+    .btn-anexo:hover {
+      border-color: var(--gold);
+      background: #1b1b1b;
+    }
+
+    .btn-anexo:active {
+      transform: scale(0.98);
+    }
+
     .rodape-input .btn {
       min-width: 104px;
+    }
+
+    .acoes-mensagem {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .contador-caracteres {
+      font-size: 0.76rem;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .contador-caracteres.limite {
+      color: #ffb1b1;
+    }
+
+    .acoes-secundarias {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn-secundario {
+      border: 1px solid #3b3b3b;
+      background: #1a1a1a;
+      color: var(--text);
+      border-radius: 12px;
+      min-height: 42px;
+      padding: 0 14px;
+      font-size: 0.87rem;
+      cursor: pointer;
+    }
+
+    .btn-secundario:hover {
+      border-color: var(--gold);
+    }
+
+    .painel-arquivo,
+    .painel-progresso {
+      margin: 0 10px 10px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: linear-gradient(180deg, rgba(21, 21, 21, 0.96), rgba(14, 14, 14, 0.96));
+      padding: 12px;
+    }
+
+    .painel-arquivo[hidden],
+    .painel-progresso[hidden] {
+      display: none;
+    }
+
+    .arquivo-topo {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .arquivo-info {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .arquivo-icone {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: rgba(201, 168, 76, 0.12);
+      color: var(--gold-strong);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1rem;
+      flex: 0 0 auto;
+    }
+
+    .arquivo-meta {
+      min-width: 0;
+    }
+
+    .arquivo-titulo {
+      margin: 0;
+      font-size: 0.9rem;
+      color: #f1f1f1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .arquivo-subtitulo {
+      margin: 3px 0 0;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .btn-remover-arquivo {
+      min-height: 42px;
+    }
+
+    .btn-treino-arquivo {
+      width: 100%;
+      margin-top: 12px;
+      min-height: 48px;
+    }
+
+    .progresso-topo {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+
+    .progresso-titulo {
+      margin: 0;
+      color: var(--gold-strong);
+      font-size: 0.9rem;
+    }
+
+    .progresso-percentual {
+      font-size: 0.86rem;
+      color: #efefef;
+    }
+
+    .barra-progresso {
+      width: 100%;
+      height: 12px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: #1d1d1d;
+      border: 1px solid #2e2e2e;
+    }
+
+    .barra-progresso-preenchimento {
+      width: 0%;
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, #8e742f, #c9a84c, #f0cf70);
+      background-size: 220% 100%;
+      animation: brilhoBarra 1.2s linear infinite;
+      transition: width 0.28s ease;
+    }
+
+    @keyframes brilhoBarra {
+      from {
+        background-position: 0% 0;
+      }
+      to {
+        background-position: 220% 0;
+      }
+    }
+
+    .progresso-texto {
+      margin-top: 8px;
+      font-size: 0.84rem;
+      color: var(--muted);
+      line-height: 1.4;
     }
 
     .acoes-topo {
@@ -430,6 +641,25 @@
         min-width: 94px;
       }
 
+      .acoes-mensagem {
+        align-items: stretch;
+      }
+
+      .acoes-secundarias {
+        width: 100%;
+      }
+
+      .btn-secundario,
+      .rodape-input .btn {
+        flex: 1;
+      }
+
+      .btn-anexo {
+        width: 48px;
+        min-width: 48px;
+        min-height: 48px;
+      }
+
       .btn-mini {
         min-height: 44px;
         padding: 9px 12px;
@@ -477,16 +707,49 @@
     <section class="chat" aria-label="Chat ATHENA">
       <div id="mensagens" class="mensagens"></div>
       <div class="mini-status" id="statusGeral">Conectando ao núcleo ATHENA...</div>
+      <section id="painelArquivo" class="painel-arquivo" hidden>
+        <div class="arquivo-topo">
+          <div class="arquivo-info">
+            <span class="arquivo-icone">📄</span>
+            <div class="arquivo-meta">
+              <p class="arquivo-titulo" id="nomeArquivoSelecionado">Nenhum arquivo selecionado</p>
+              <p class="arquivo-subtitulo">Arquivos aceitos: .pdf e .txt</p>
+            </div>
+          </div>
+          <button id="btnRemoverArquivo" class="btn-mini btn-remover-arquivo" type="button">Remover</button>
+        </div>
+        <button id="btnTreinarArquivo" class="btn btn-treino-arquivo" type="button">Treinar ATHENA com este arquivo</button>
+      </section>
+      <section id="painelProgresso" class="painel-progresso" hidden>
+        <div class="progresso-topo">
+          <p class="progresso-titulo">Treinamento em andamento</p>
+          <span class="progresso-percentual" id="percentualProgresso">0%</span>
+        </div>
+        <div class="barra-progresso" aria-hidden="true">
+          <div id="barraProgresso" class="barra-progresso-preenchimento"></div>
+        </div>
+        <div id="textoProgresso" class="progresso-texto">Aguardando arquivo para treinamento...</div>
+      </section>
       <form id="formMensagem" class="rodape-input" autocomplete="off">
-        <input
-          id="inputMensagem"
-          type="text"
-          maxlength="1200"
-          placeholder="Digite sua mensagem para ATHENA..."
-          aria-label="Mensagem"
-          required
-        />
-        <button class="btn" type="submit">Enviar</button>
+        <label class="btn-anexo" for="inputArquivo" aria-label="Anexar arquivo" title="Anexar arquivo">📎</label>
+        <input id="inputArquivo" type="file" accept=".pdf,.txt,text/plain,application/pdf" hidden />
+        <div class="bloco-mensagem">
+          <textarea
+            id="inputMensagem"
+            rows="1"
+            maxlength="30000"
+            placeholder="Digite sua mensagem para ATHENA... Use Shift+Enter para nova linha."
+            aria-label="Mensagem"
+            required
+          ></textarea>
+          <div class="acoes-mensagem">
+            <span id="contadorCaracteres" class="contador-caracteres">0 / 30000</span>
+            <div class="acoes-secundarias">
+              <button id="btnTreinarTexto" class="btn-secundario" type="button">Treinar texto colado</button>
+              <button class="btn" type="submit">Enviar</button>
+            </div>
+          </div>
+        </div>
       </form>
     </section>
     {% endif %}
@@ -498,6 +761,21 @@
     const formMensagem = document.getElementById("formMensagem");
     const inputMensagem = document.getElementById("inputMensagem");
     const statusGeral = document.getElementById("statusGeral");
+    const inputArquivo = document.getElementById("inputArquivo");
+    const painelArquivo = document.getElementById("painelArquivo");
+    const nomeArquivoSelecionado = document.getElementById("nomeArquivoSelecionado");
+    const btnTreinarArquivo = document.getElementById("btnTreinarArquivo");
+    const btnRemoverArquivo = document.getElementById("btnRemoverArquivo");
+    const painelProgresso = document.getElementById("painelProgresso");
+    const barraProgresso = document.getElementById("barraProgresso");
+    const percentualProgresso = document.getElementById("percentualProgresso");
+    const textoProgresso = document.getElementById("textoProgresso");
+    const contadorCaracteres = document.getElementById("contadorCaracteres");
+    const btnTreinarTexto = document.getElementById("btnTreinarTexto");
+
+    let arquivoSelecionado = null;
+    let treinoArquivoAtivo = null;
+    let temporizadorProgresso = null;
 
     function escaparHtml(texto) {
       const div = document.createElement("div");
@@ -509,25 +787,64 @@
       mensagensEl.scrollTop = mensagensEl.scrollHeight;
     }
 
-    function criarBolha(tipo, texto, confianca = null, contexto = null) {
+    function ajustarAlturaInput() {
+      // Expande a caixa conforme o texto cresce, sem quebrar o layout do chat.
+      inputMensagem.style.height = "auto";
+      inputMensagem.style.height = `${Math.min(inputMensagem.scrollHeight, 180)}px`;
+
+      // Mantém o contador sincronizado com o limite visualmente.
+      const total = inputMensagem.value.length;
+      contadorCaracteres.textContent = `${total} / 30000`;
+      contadorCaracteres.classList.toggle("limite", total >= 29000);
+    }
+
+    function atualizarProgresso(percentual, mensagem) {
+      const valor = Math.max(0, Math.min(100, Number(percentual || 0)));
+      barraProgresso.style.width = `${valor}%`;
+      percentualProgresso.textContent = `${Math.round(valor)}%`;
+      textoProgresso.textContent = mensagem || "Treinamento em andamento...";
+      painelProgresso.hidden = false;
+    }
+
+    function limparArquivoSelecionado() {
+      arquivoSelecionado = null;
+      treinoArquivoAtivo = null;
+      inputArquivo.value = "";
+      painelArquivo.hidden = true;
+      btnTreinarArquivo.disabled = false;
+      btnRemoverArquivo.disabled = false;
+      nomeArquivoSelecionado.textContent = "Nenhum arquivo selecionado";
+    }
+
+    function encerrarAcompanhamentoTreino() {
+      if (temporizadorProgresso) {
+        clearInterval(temporizadorProgresso);
+        temporizadorProgresso = null;
+      }
+    }
+
+    function criarBolha(tipo, texto, confianca = null, contexto = null, ehComando = false) {
       const wrap = document.createElement("div");
       wrap.className = `msg-wrap ${tipo}`;
 
       const bloco = document.createElement("div");
       bloco.className = `msg ${tipo}`;
+      if (ehComando) {
+        bloco.classList.add("comando");
+      }
       bloco.innerHTML = escaparHtml(texto).replace(/\n/g, "<br>");
 
       wrap.appendChild(bloco);
 
       if (tipo === "athena") {
-        if (typeof confianca === "number") {
+        if (typeof confianca === "number" && !ehComando) {
           const conf = document.createElement("div");
           conf.className = "confianca";
           conf.textContent = `Confiança estimada: ${Math.round(confianca * 100)}%`;
           bloco.appendChild(conf);
         }
 
-        if (!contexto) {
+        if (!contexto || ehComando) {
           mensagensEl.appendChild(wrap);
           rolarParaBaixo();
           return;
@@ -661,15 +978,91 @@
       }
     }
 
-    async function enviarMensagem(evento) {
-      evento.preventDefault();
-      const texto = (inputMensagem.value || "").trim();
+    async function consultarProgressoTreino(idTreino) {
+      try {
+        const resposta = await fetch(`/progresso-treinamento/${idTreino}`);
+        const dados = await resposta.json();
+
+        if (!resposta.ok) {
+          throw new Error(dados.erro || "Não foi possível consultar o progresso.");
+        }
+
+        atualizarProgresso(dados.percentual || 0, dados.mensagem || "Treinamento em andamento...");
+
+        if (dados.status === "concluido") {
+          encerrarAcompanhamentoTreino();
+          statusGeral.textContent = dados.mensagem;
+          criarBolha("athena", dados.mensagem, 1, "", true);
+          limparArquivoSelecionado();
+        }
+
+        if (dados.status === "erro") {
+          encerrarAcompanhamentoTreino();
+          statusGeral.textContent = dados.mensagem;
+          criarBolha("athena", dados.mensagem, 0, "", true);
+          btnTreinarArquivo.disabled = false;
+          treinoArquivoAtivo = null;
+        }
+      } catch (erro) {
+        encerrarAcompanhamentoTreino();
+        statusGeral.textContent = "Falha ao acompanhar o treinamento do arquivo.";
+        criarBolha("athena", "Não foi possível acompanhar o progresso do arquivo anexado.", 0, "", true);
+        btnTreinarArquivo.disabled = false;
+        treinoArquivoAtivo = null;
+      }
+    }
+
+    function iniciarAcompanhamentoTreino(idTreino) {
+      encerrarAcompanhamentoTreino();
+      consultarProgressoTreino(idTreino);
+      temporizadorProgresso = window.setInterval(() => {
+        consultarProgressoTreino(idTreino);
+      }, 900);
+    }
+
+    async function treinarArquivoSelecionadoNaAthena() {
+      if (!arquivoSelecionado || treinoArquivoAtivo) {
+        return;
+      }
+
+      const payload = new FormData();
+      payload.append("arquivo", arquivoSelecionado);
+      btnTreinarArquivo.disabled = true;
+      btnRemoverArquivo.disabled = true;
+      atualizarProgresso(2, "Enviando arquivo para treinamento...");
+
+      try {
+        const resposta = await fetch("/treinar-arquivo", {
+          method: "POST",
+          body: payload,
+        });
+        const dados = await resposta.json();
+
+        if (!resposta.ok) {
+          throw new Error(dados.erro || "Falha ao iniciar treinamento do arquivo.");
+        }
+
+        treinoArquivoAtivo = dados.id_treino;
+        statusGeral.textContent = `Arquivo recebido: ${dados.nome_arquivo}. ATHENA iniciou o treinamento.`;
+        atualizarProgresso(4, "Processando arquivo...");
+        iniciarAcompanhamentoTreino(dados.id_treino);
+      } catch (erro) {
+        btnTreinarArquivo.disabled = false;
+        btnRemoverArquivo.disabled = false;
+        treinoArquivoAtivo = null;
+        statusGeral.textContent = erro.message || "Falha ao iniciar o treinamento do arquivo.";
+        criarBolha("athena", statusGeral.textContent, 0, "", true);
+      }
+    }
+
+    async function enviarMensagemTexto(texto, textoExibido = null) {
       if (!texto) {
         return;
       }
 
-      criarBolha("user", texto);
+      criarBolha("user", textoExibido || texto);
       inputMensagem.value = "";
+      ajustarAlturaInput();
       inputMensagem.focus();
 
       try {
@@ -684,13 +1077,65 @@
         }
 
         const dados = await resposta.json();
-        criarBolha("athena", dados.resposta, Number(dados.confianca || 0), texto);
+        const ehComando = dados.eh_comando || false;
+        criarBolha("athena", dados.resposta, Number(dados.confianca || 0), texto, ehComando);
       } catch (erro) {
-        criarBolha("athena", "Não consegui responder agora. Tente novamente em instantes.", 0, texto);
+        criarBolha("athena", "Não consegui responder agora. Tente novamente em instantes.", 0, texto, false);
       }
     }
 
+    async function enviarMensagem(evento) {
+      evento.preventDefault();
+      const texto = (inputMensagem.value || "").trim();
+      await enviarMensagemTexto(texto);
+    }
+
+    async function treinarTextoColado() {
+      const texto = (inputMensagem.value || "").trim();
+      if (!texto) {
+        inputMensagem.focus();
+        return;
+      }
+
+      // Evita poluir o chat com todo o conteúdo bruto e registra intenção explícita do usuário.
+      const resumo = texto.length > 120 ? `${texto.slice(0, 120)}...` : texto;
+      await enviarMensagemTexto(`!treinar ${texto}`, `[Treino de texto longo] ${resumo}`);
+    }
+
     formMensagem.addEventListener("submit", enviarMensagem);
+    inputMensagem.addEventListener("input", ajustarAlturaInput);
+    inputArquivo.addEventListener("change", () => {
+      const arquivo = inputArquivo.files && inputArquivo.files[0] ? inputArquivo.files[0] : null;
+      if (!arquivo) {
+        limparArquivoSelecionado();
+        return;
+      }
+
+      const nomeMinusculo = arquivo.name.toLowerCase();
+      if (!nomeMinusculo.endsWith(".pdf") && !nomeMinusculo.endsWith(".txt")) {
+        inputArquivo.value = "";
+        statusGeral.textContent = "Formato inválido. Anexe apenas arquivos .pdf ou .txt.";
+        criarBolha("athena", "Formato inválido. Use apenas arquivos .pdf ou .txt.", 0, "", true);
+        return;
+      }
+
+      arquivoSelecionado = arquivo;
+      nomeArquivoSelecionado.textContent = arquivo.name;
+      painelArquivo.hidden = false;
+      statusGeral.textContent = `Arquivo anexado: ${arquivo.name}`;
+    });
+
+    btnRemoverArquivo.addEventListener("click", () => {
+      if (treinoArquivoAtivo) {
+        return;
+      }
+      encerrarAcompanhamentoTreino();
+      limparArquivoSelecionado();
+      statusGeral.textContent = "Anexo removido.";
+    });
+
+    btnTreinarArquivo.addEventListener("click", treinarArquivoSelecionadoNaAthena);
+    btnTreinarTexto.addEventListener("click", treinarTextoColado);
     inputMensagem.addEventListener("keydown", (evento) => {
       if (evento.key === "Enter" && !evento.shiftKey) {
         evento.preventDefault();
@@ -705,6 +1150,7 @@
       ""
     );
     carregarStatus();
+    ajustarAlturaInput();
     inputMensagem.focus();
   </script>
   {% endif %}

@@ -79,14 +79,6 @@ class MemoriaAthena:
             }
         )
 
-    def adicionar_preferencia(self, conteudo: str) -> None:
-        self.dados["preferencias"].append(
-            {
-                "data_hora": self._agora(),
-                "conteudo": conteudo,
-            }
-        )
-
     def adicionar_padrao(self, conteudo: str) -> None:
         self.dados["padroes"].append(
             {
