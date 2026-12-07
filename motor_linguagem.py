@@ -1,6 +1,6 @@
 """motor_linguagem.py — Motor de linguagem via Ollama para o sistema ATHENA.
 
-Versão   : 4.1.0-ollama
+Versão   : 4.2.0-ollama
 Modelo   : gemma4:e4b (executado localmente pelo Ollama, GPU via Vulkan)
            Pode ser trocado sem mexer no código: ATHENA_MODELO=<modelo> no .env
 
@@ -12,6 +12,11 @@ Modo degradado:
   Se o Ollama não estiver acessível, gerar_resposta() retorna "" e o
   AprendizadoOnline usa automaticamente o sistema de fallback por similaridade.
 
+Mudanças da 4.2.0:
+  - Personalidade lida de personalidade.md (versionado no Git)
+  - Fatos sobre o Gustavo lidos de data/sobre_gustavo.md (privado, fora do Git)
+  - Os arquivos são relidos a cada mensagem: editar não exige reiniciar o servidor
+
 Mudanças da 4.1.0:
   - Usa /api/chat com mensagem de sistema (formato nativo de cada modelo)
   - Contexto da memória entra como referência opcional, não como verdade
@@ -20,9 +25,17 @@ Mudanças da 4.1.0:
 """
 
 import os
+from pathlib import Path
 from typing import Optional
 
 import requests
+
+# Pasta do projeto (onde está este arquivo)
+PASTA_PROJETO = Path(__file__).resolve().parent
+
+# Personalidade (pública, vai para o Git) e fatos pessoais (privados, em data/)
+ARQ_PERSONALIDADE = PASTA_PROJETO / "personalidade.md"
+ARQ_SOBRE_GUSTAVO = PASTA_PROJETO / "data" / "sobre_gustavo.md"
 
 # Endpoints da API local do Ollama
 OLLAMA_BASE = "http://localhost:11434"
@@ -34,11 +47,10 @@ MODELO = os.getenv("ATHENA_MODELO", "gemma4:e4b")
 # Tamanho da janela de contexto (cabe 100% na RX 6600 com o gemma4:e4b)
 NUM_CTX = 8192
 
-# Personalidade base da ATHENA (será expandida na etapa 4 do roteiro)
-SISTEMA = (
+# Personalidade mínima, usada só se personalidade.md não existir
+SISTEMA_RESERVA = (
     "Você é a ATHENA (Artificial Tactical Heuristic Engine for Networked Agents), "
-    "assistente pessoal de Gustavo Moreira Alves. Lema: Scientia et Ratio.\n"
-    "Gustavo é estudante de Engenharia de Produção na UFES e fundador da Alves Soluções em PCM. "
+    "assistente pessoal de Gustavo Moreira Alves. Lema: Scientia et Ratio (Conhecimento e Razão).\n"
     "Neste contexto, PCM significa Planejamento e Controle da Manutenção.\n"
     "Regras:\n"
     "- Responda sempre em português do Brasil, de forma direta e natural.\n"
@@ -46,6 +58,23 @@ SISTEMA = (
     "- Se não souber algo ou não tiver acesso a uma informação, diga isso claramente. Nunca invente "
     "normas, números, datas ou fatos."
 )
+
+
+def _ler(arquivo: Path) -> str:
+    """Lê um arquivo de texto UTF-8; devolve "" se não existir ou der erro."""
+    try:
+        return arquivo.read_text(encoding="utf-8-sig").strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def montar_sistema() -> str:
+    """Monta a mensagem de sistema: personalidade + fatos sobre o Gustavo."""
+    partes = [_ler(ARQ_PERSONALIDADE) or SISTEMA_RESERVA]
+    sobre = _ler(ARQ_SOBRE_GUSTAVO)
+    if sobre:
+        partes.append("# O que você sabe sobre o Gustavo\n" + sobre)
+    return "\n\n".join(partes)
 
 
 class MotorLinguagem:
@@ -74,6 +103,8 @@ class MotorLinguagem:
             if resposta.status_code == 200:
                 self.disponivel = True
                 print(f"[ATHENA] Motor Ollama ({MODELO}): conectado com sucesso.")
+                print(f"[ATHENA] Personalidade: {'personalidade.md' if ARQ_PERSONALIDADE.exists() else 'reserva interna'}"
+                      f" | Fatos sobre o Gustavo: {'carregados' if ARQ_SOBRE_GUSTAVO.exists() else 'ainda não criados'}")
             else:
                 print(f"[ATHENA] Motor Ollama: resposta inesperada ({resposta.status_code}). Modo degradado ativado.")
         except requests.exceptions.RequestException:
@@ -101,7 +132,7 @@ class MotorLinguagem:
         if not self.disponivel:
             return ""
 
-        sistema = SISTEMA
+        sistema = montar_sistema()
         if contexto_athena and contexto_athena.strip():
             sistema += (
                 "\n\nTrechos da memória da ATHENA que podem ser úteis (use só o que for relevante "
