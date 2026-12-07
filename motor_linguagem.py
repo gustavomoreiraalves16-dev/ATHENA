@@ -1,6 +1,6 @@
 """motor_linguagem.py — Motor de linguagem via Ollama para o sistema ATHENA.
 
-Versão   : 4.2.0-ollama
+Versão   : 4.3.0-ollama
 Modelo   : gemma4:e4b (executado localmente pelo Ollama, GPU via Vulkan)
            Pode ser trocado sem mexer no código: ATHENA_MODELO=<modelo> no .env
 
@@ -11,6 +11,9 @@ Pré-requisito:
 Modo degradado:
   Se o Ollama não estiver acessível, gerar_resposta() retorna "" e o
   AprendizadoOnline usa automaticamente o sistema de fallback por similaridade.
+
+Mudanças da 4.3.0:
+  - Perfil humano lido de data/perfil_humano.md (privado), com regra de discrição
 
 Mudanças da 4.2.0:
   - Personalidade lida de personalidade.md (versionado no Git)
@@ -36,6 +39,15 @@ PASTA_PROJETO = Path(__file__).resolve().parent
 # Personalidade (pública, vai para o Git) e fatos pessoais (privados, em data/)
 ARQ_PERSONALIDADE = PASTA_PROJETO / "personalidade.md"
 ARQ_SOBRE_GUSTAVO = PASTA_PROJETO / "data" / "sobre_gustavo.md"
+ARQ_PERFIL_HUMANO = PASTA_PROJETO / "data" / "perfil_humano.md"
+
+# Regra de discrição aplicada ao perfil humano (informação sensível)
+DISCRICAO = (
+    "Use o perfil abaixo com discrição. Ele serve para você entender o Gustavo, não para ser citado. "
+    "Não mencione medos, família, emoções, treino ou assuntos pessoais a menos que o Gustavo traga o "
+    "assunto ou que isso seja diretamente relevante para o que ele pediu. Em perguntas técnicas ou de "
+    "trabalho, responda só o que foi pedido."
+)
 
 # Endpoints da API local do Ollama
 OLLAMA_BASE = "http://localhost:11434"
@@ -74,6 +86,9 @@ def montar_sistema() -> str:
     sobre = _ler(ARQ_SOBRE_GUSTAVO)
     if sobre:
         partes.append("# O que você sabe sobre o Gustavo\n" + sobre)
+    perfil = _ler(ARQ_PERFIL_HUMANO)
+    if perfil:
+        partes.append("# Perfil pessoal do Gustavo\n" + DISCRICAO + "\n\n" + perfil)
     return "\n\n".join(partes)
 
 
@@ -104,7 +119,8 @@ class MotorLinguagem:
                 self.disponivel = True
                 print(f"[ATHENA] Motor Ollama ({MODELO}): conectado com sucesso.")
                 print(f"[ATHENA] Personalidade: {'personalidade.md' if ARQ_PERSONALIDADE.exists() else 'reserva interna'}"
-                      f" | Fatos sobre o Gustavo: {'carregados' if ARQ_SOBRE_GUSTAVO.exists() else 'ainda não criados'}")
+                      f" | Fatos: {'sim' if ARQ_SOBRE_GUSTAVO.exists() else 'não'}"
+                      f" | Perfil humano: {'sim' if ARQ_PERFIL_HUMANO.exists() else 'não'}")
             else:
                 print(f"[ATHENA] Motor Ollama: resposta inesperada ({resposta.status_code}). Modo degradado ativado.")
         except requests.exceptions.RequestException:
