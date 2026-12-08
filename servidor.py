@@ -228,6 +228,50 @@ def processar_comando_estudar(conteudo: str) -> str:
     return f"Estudo registrado: {descrever_trechos(total_chunks)} na memória."
 
 
+def processar_comando_memorias() -> str:
+    """Processa !memorias: lista numerada dos fatos guardados (id, data e fato)."""
+    fatos = MEMORIA.fatos_recentes(MEMORIA.total_fatos())
+    if not fatos:
+        return "Ainda não guardei nenhum fato sobre você."
+
+    linhas = [f"**Fatos guardados ({len(fatos)})**", ""]
+    for numero, fato in enumerate(fatos, start=1):
+        data = str(fato.get("data_hora", "")).split(" ")[0]
+        linhas.append(f"{numero}. `{fato.get('id', '?')}` · {data} — {fato.get('conteudo', '')}")
+    linhas.append("")
+    linhas.append("Use `!esquecer <id>` para apagar um fato.")
+    return "\n".join(linhas)
+
+
+def processar_comando_esquecer(id_fato: str) -> str:
+    """Processa !esquecer <id>: remove o fato e confirma."""
+    id_fato = id_fato.strip()
+    if not id_fato:
+        return "Use o formato !esquecer <id> (veja os ids com !memorias)."
+
+    with LOCK_MODELO:
+        removido = MEMORIA.remover_fato(id_fato)
+        if removido:
+            MEMORIA.salvar()
+
+    if removido:
+        return f"Pronto, esqueci o fato `{id_fato}`."
+    return f"Não encontrei nenhum fato com o id `{id_fato}`. Veja os ids com !memorias."
+
+
+def processar_comando_lembrar(conteudo: str) -> str:
+    """Processa !lembrar <texto>: salva um fato informado diretamente pelo Gustavo."""
+    conteudo = " ".join(conteudo.split())
+    if not conteudo:
+        return "Use o formato !lembrar <fato sobre você>."
+
+    with LOCK_MODELO:
+        id_fato = MEMORIA.adicionar_fato(conteudo, fonte="usuario")
+        MEMORIA.salvar()
+
+    return f"Guardado como `{id_fato}`: {conteudo}"
+
+
 def processar_comando_status() -> str:
     """Processa comando !status."""
     with LOCK_MODELO:
@@ -238,6 +282,7 @@ def processar_comando_status() -> str:
         total_conversas = len(conversas)
         feedbacks_bons = sum(1 for c in conversas if c.get("feedback") == "s")
         feedbacks_corrigidos = sum(1 for c in conversas if c.get("feedback") == "n")
+        total_fatos = MEMORIA.total_fatos()
         ollama_ok = APRENDIZADO.motor.disponivel
 
     return (
@@ -248,6 +293,7 @@ def processar_comando_status() -> str:
         f"• Ollama conectado: {'sim' if ollama_ok else 'não'}\n"
         f"• Total de memórias: {total_memorias}\n"
         f"• Estudos: {total_estudos}\n"
+        f"• Fatos guardados: {total_fatos}\n"
         f"• Conversas registradas: {total_conversas}\n"
         f"• Feedbacks: {feedbacks_bons} bons, {feedbacks_corrigidos} corrigidos"
     )
@@ -322,9 +368,17 @@ def mensagem():
             "eh_comando": True,
         })
 
-    if comando == "!status":
+    resto = mensagem_usuario[len(comando):].strip()
+    comandos_simples = {
+        "!status": lambda: processar_comando_status(),
+        "!memorias": lambda: processar_comando_memorias(),
+        "!memórias": lambda: processar_comando_memorias(),
+        "!esquecer": lambda: processar_comando_esquecer(resto),
+        "!lembrar": lambda: processar_comando_lembrar(resto),
+    }
+    if comando in comandos_simples:
         return jsonify({
-            "resposta": processar_comando_status(),
+            "resposta": comandos_simples[comando](),
             "eh_comando": True,
         })
 
@@ -355,12 +409,13 @@ def feedback():
     if not aprovado and not resposta_correta:
         return jsonify({"erro": "resposta correta é obrigatória quando aprovado=false"}), 400
 
+    # Atualiza a troca que o /mensagem já gravou (sem criar uma segunda entrada).
     with LOCK_MODELO:
         if aprovado:
-            MEMORIA.registrar_conversa(mensagem_usuario, resposta_exibida, feedback="s")
+            MEMORIA.registrar_feedback(mensagem_usuario, resposta_exibida, feedback="s")
             resultado = {"status": "ok", "acao": "feedback_positivo"}
         else:
-            MEMORIA.registrar_conversa(
+            MEMORIA.registrar_feedback(
                 mensagem_usuario,
                 resposta_exibida,
                 feedback="n",

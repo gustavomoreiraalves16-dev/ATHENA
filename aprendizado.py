@@ -4,6 +4,10 @@ Responsabilidades:
   - Gerar respostas pelo modelo de linguagem (motor_linguagem.py, via Ollama),
     com as últimas trocas da conversa e os trechos de estudos relevantes como contexto.
   - Buscar nos estudos salvos em data/memoria.json o trecho mais relevante para a pergunta.
+  - Memória de longo prazo: depois de cada resposta do modelo, uma thread em segundo plano
+    pede ao motor os fatos duradouros da troca e os salva em "fatos" (fonte "conversa").
+    Os fatos mais recentes entram como contexto em toda resposta.
+  - Continuidade: ao iniciar, recupera as últimas trocas das últimas 24 horas.
 
 Modo degradado (Ollama fora do ar):
   Responde uma mensagem clara avisando que o modelo está indisponível e, se houver,
@@ -11,15 +15,27 @@ Modo degradado (Ollama fora do ar):
 """
 
 import math
+import queue
 import re
+import threading
 from collections import deque
-from typing import Dict, List
+from datetime import datetime, timedelta
+from typing import Dict, List, Optional
 
 from memoria import MemoriaAthena
 from motor_linguagem import MotorLinguagem
 
 # Quantas trocas anteriores da conversa ficam guardadas para dar contexto ao modelo
 MAX_TROCAS_HISTORICO = 6
+
+# Quantos fatos aprendidos (os mais recentes) vão no contexto e na extração (num_ctx 8192)
+MAX_FATOS_CONTEXTO = 60
+
+# Tamanho máximo de um fato aceito da extração (caracteres)
+MAX_TAMANHO_FATO = 300
+
+# Só recupera do memoria.json as trocas mais novas que isso ao iniciar
+JANELA_HISTORICO = timedelta(hours=24)
 
 # Resposta usada quando o modelo de linguagem não está acessível
 MENSAGEM_SEM_MODELO = (
@@ -34,6 +50,11 @@ STOPWORDS = {
     "sobre", "entre", "ser", "ter", "foi", "são", "era", "sua", "seu", "suas", "seus",
     "este", "esta", "esse", "essa", "isto", "isso", "aquele", "aquela", "também", "já",
 }
+
+
+def _normalizar_comparacao(texto: str) -> str:
+    """Minúsculas e espaços simples, para detectar fatos repetidos."""
+    return " ".join(str(texto or "").lower().split()).rstrip(".")
 
 
 def tokenizar(texto: str) -> List[str]:
@@ -51,6 +72,44 @@ class AprendizadoOnline:
         self.motor = MotorLinguagem()
         # Últimas trocas (pergunta, resposta) enviadas ao modelo como contexto da conversa
         self._historico_recente: deque = deque(maxlen=MAX_TROCAS_HISTORICO)
+        self._carregar_historico_recente()
+
+        # Fila e thread única da extração de fatos (nunca roda em paralelo consigo mesma)
+        self._fila_extracao: "queue.Queue[tuple]" = queue.Queue()
+        threading.Thread(target=self._trabalhador_extracao, name="athena-memoria", daemon=True).start()
+
+    def _carregar_historico_recente(self) -> None:
+        """
+        Recupera do memoria.json as últimas trocas das últimas 24 horas.
+
+        Ignora comandos ("!..."), respostas do modo degradado e duplicatas antigas de feedback
+        (troca idêntica à anterior).
+        """
+        limite = datetime.now() - JANELA_HISTORICO
+        trocas: List[tuple] = []
+        with self.memoria.lock:
+            conversas = list(self.memoria.dados.get("historico_conversas", []))
+
+        for item in conversas:
+            pergunta = str(item.get("usuario", "")).strip()
+            resposta = str(item.get("athena", "")).strip()
+            if not pergunta or not resposta or pergunta.startswith("!"):
+                continue
+            if resposta.startswith(MENSAGEM_SEM_MODELO):
+                continue
+            try:
+                momento = datetime.strptime(str(item.get("data_hora", "")), "%d/%m/%Y %H:%M:%S")
+            except ValueError:
+                continue
+            if momento < limite:
+                continue
+            if trocas and trocas[-1] == (pergunta, resposta[:1500]):
+                continue
+            trocas.append((pergunta, resposta[:1500]))
+
+        self._historico_recente.extend(trocas[-MAX_TROCAS_HISTORICO:])
+        if trocas:
+            print(f"[ATHENA] Conversa recente recuperada: {min(len(trocas), MAX_TROCAS_HISTORICO)} troca(s) das últimas 24 h.")
 
     @staticmethod
     def _normalizar_texto(texto: str) -> str:
@@ -139,12 +198,79 @@ class AprendizadoOnline:
             pergunta,
             contexto_athena=contexto or None,
             historico=list(self._historico_recente),
+            fatos=self.memoria.fatos_recentes(MAX_FATOS_CONTEXTO),
         )
         if texto:
             # Guarda a troca (resposta encurtada para não estourar o contexto)
             self._historico_recente.append((pergunta, texto[:1500]))
+            self.agendar_extracao(pergunta, texto)
             return texto
 
         if contexto:
             return f"{MENSAGEM_SEM_MODELO}\n\nEncontrei isso nos meus estudos: {contexto}"
         return MENSAGEM_SEM_MODELO
+
+    # ------------------------------------------------------------------
+    # Memória de longo prazo (fatos aprendidos nas conversas)
+    # ------------------------------------------------------------------
+
+    def agendar_extracao(self, pergunta: str, resposta: str) -> None:
+        """Coloca a troca na fila de extração; não bloqueia a resposta ao usuário."""
+        # Mensagens de uma palavra só ("oi", "valeu") não trazem fatos: poupa uma chamada ao modelo.
+        if len(tokenizar(pergunta)) < 2:
+            return
+        self._fila_extracao.put((pergunta, resposta))
+
+    def _trabalhador_extracao(self) -> None:
+        """Thread única: processa a fila de extração uma troca por vez. Nunca derruba o chat."""
+        while True:
+            pergunta, resposta = self._fila_extracao.get()
+            try:
+                self.processar_extracao(pergunta, resposta)
+            except Exception as erro:
+                print(f"[ATHENA] Memória: erro inesperado na extração ({erro.__class__.__name__}: {erro}).")
+            finally:
+                self._fila_extracao.task_done()
+
+    def processar_extracao(self, pergunta: str, resposta: str) -> int:
+        """
+        Pede ao motor os fatos da troca, valida e salva. Retorna quantos fatos foram salvos.
+
+        Validação: texto não vazio e com até MAX_TAMANHO_FATO caracteres; "substitui" com id
+        inexistente vira null; fato igual a um já guardado (ou repetido na mesma resposta) é descartado.
+        """
+        existentes = self.memoria.fatos_recentes(MAX_FATOS_CONTEXTO)
+        sugeridos = self.motor.extrair_fatos(pergunta, resposta, existentes)
+        if not sugeridos:
+            return 0
+
+        with self.memoria.lock:
+            ids_existentes = {str(f.get("id", "")).lower() for f in self.memoria.dados["fatos"]}
+            textos_existentes = {_normalizar_comparacao(f.get("conteudo", "")) for f in self.memoria.dados["fatos"]}
+
+            salvos = 0
+            for item in sugeridos:
+                if not isinstance(item, dict):
+                    continue
+                texto = " ".join(str(item.get("fato") or "").split())
+                if not texto or len(texto) > MAX_TAMANHO_FATO:
+                    continue
+                chave = _normalizar_comparacao(texto)
+                if chave in textos_existentes:
+                    continue
+
+                substitui: Optional[str] = item.get("substitui")
+                if isinstance(substitui, str) and substitui.strip().lower() in ids_existentes:
+                    self.memoria.remover_fato(substitui)
+                    ids_existentes.discard(substitui.strip().lower())
+
+                self.memoria.adicionar_fato(texto, fonte="conversa")
+                textos_existentes.add(chave)
+                salvos += 1
+
+            if salvos:
+                self.memoria.salvar()
+
+        if salvos:
+            print(f"[ATHENA] Memória: aprendi {salvos} fato(s).")
+        return salvos

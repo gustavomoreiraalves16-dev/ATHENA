@@ -13,6 +13,10 @@ Modo degradado:
   AprendizadoOnline responde avisando que o modelo está indisponível.
   A cada chamada em modo degradado, tenta reconectar (no máximo a cada 30 s).
 
+Memória de longo prazo (item 6, dez/2026):
+  - Fatos aprendidos nas conversas entram na mensagem de sistema (seção própria, com discrição)
+  - extrair_fatos(): chamada extra, em JSON, que lê uma troca e devolve fatos duradouros
+
 Mudanças da 4.4.0:
   - Recebe as últimas trocas da conversa (historico) e manda junto ao modelo
   - Data e hora atuais entram na mensagem de sistema
@@ -32,6 +36,7 @@ Mudanças da 4.1.0:
   - Limite padrão de tokens maior (respostas não são mais cortadas no meio)
 """
 
+import json
 import os
 import time
 from datetime import datetime
@@ -58,6 +63,46 @@ DISCRICAO = (
     "assunto ou que isso seja diretamente relevante para o que ele pediu. Em perguntas técnicas ou de "
     "trabalho, responda só o que foi pedido."
 )
+
+# Regra de discrição aplicada aos fatos aprendidos nas conversas
+DISCRICAO_FATOS = (
+    "Fatos que você aprendeu sozinha nas conversas com o Gustavo, com a data em que aprendeu. "
+    "Use-os para entendê-lo e dar continuidade, não para recitá-los. Não traga assuntos pessoais "
+    "(saúde, família, emoções, preocupações) a menos que ele traga o assunto ou que seja diretamente "
+    "relevante para o pedido. Se um fato parecer desatualizado ou contradizer o que ele disser agora, "
+    "vale o que ele disser agora."
+)
+
+# Instruções da extração de fatos (chamada em JSON, em segundo plano)
+INSTRUCOES_EXTRACAO = """Você é o módulo de memória de longo prazo da ATHENA, assistente pessoal do Gustavo.
+Sua tarefa: ler UMA troca de mensagens e decidir se a MENSAGEM DO GUSTAVO revela algum fato DURADOURO sobre ele.
+
+REGRA DURA (mais importante):
+- Só vale como fato o que está na MENSAGEM DO GUSTAVO: algo que ele disse ou confirmou sobre si mesmo.
+- A RESPOSTA DA ATHENA serve SOMENTE para entender a mensagem dele. Ela NUNCA é fonte de fato.
+- Exemplo do que NÃO guardar: a ATHENA diz "você é muito determinado" e isso vira "Gustavo é determinado". ERRADO.
+- Se a ATHENA sugeriu, supôs ou elogiou algo e o Gustavo não confirmou na mensagem dele, NÃO guarde.
+
+O que guardar (só se estiver na mensagem do Gustavo):
+- conquistas, decisões, mudanças de vida, projetos, pessoas importantes, preferências,
+  preocupações que se repetem, planos.
+
+O que NÃO guardar:
+- conversa passageira ("bom dia", "obrigado", "que dia é hoje");
+- perguntas gerais (ex.: "o que é OEE?" não diz nada sobre ele);
+- estados momentâneos sem importância duradoura ("estou com fome agora");
+- fatos que já estão na lista de fatos guardados ou no que a ATHENA já sabe sobre ele (mesmo com outras palavras).
+
+Como escrever cada fato:
+- em português, em terceira pessoa, curto (uma frase), começando por "Gustavo" quando fizer sentido;
+- sem inventar detalhes que ele não disse.
+
+Atualização: se um fato novo ATUALIZA ou CONTRADIZ um fato guardado (ex.: mudou de estágio),
+coloque em "substitui" o id do fato antigo (ex.: "f003"). Caso contrário, "substitui": null.
+
+Responda APENAS com JSON neste formato:
+{"fatos": [{"fato": "texto", "substitui": null}]}
+Na maioria das trocas não há nada a guardar: responda {"fatos": []}."""
 
 # Endpoints da API local do Ollama
 OLLAMA_BASE = "http://localhost:11434"
@@ -102,8 +147,13 @@ DIAS_SEMANA = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira",
 MAX_TROCAS = 6
 
 
-def montar_sistema() -> str:
-    """Monta a mensagem de sistema: personalidade + data/hora + fatos sobre o Gustavo."""
+def _data_do_fato(fato: dict) -> str:
+    """Só a data (dd/mm/aaaa) do campo data_hora de um fato."""
+    return str(fato.get("data_hora", "")).split(" ")[0] or "data desconhecida"
+
+
+def montar_sistema(fatos: Optional[list] = None) -> str:
+    """Monta a mensagem de sistema: personalidade + data/hora + fatos sobre o Gustavo + fatos aprendidos."""
     agora = datetime.now()
     partes = [
         _ler(ARQ_PERSONALIDADE) or SISTEMA_RESERVA,
@@ -116,6 +166,12 @@ def montar_sistema() -> str:
     perfil = _ler(ARQ_PERFIL_HUMANO)
     if perfil:
         partes.append("# Perfil pessoal do Gustavo\n" + DISCRICAO + "\n\n" + perfil)
+    if fatos:
+        linhas = [f"- ({_data_do_fato(f)}) {f.get('conteudo', '')}" for f in fatos if f.get("conteudo")]
+        if linhas:
+            partes.append(
+                "# O que você aprendeu sobre o Gustavo nas conversas\n" + DISCRICAO_FATOS + "\n\n" + "\n".join(linhas)
+            )
     return "\n\n".join(partes)
 
 
@@ -186,6 +242,7 @@ class MotorLinguagem:
         max_tokens: int = 1024,
         temperatura: float = 0.7,
         historico: Optional[list] = None,
+        fatos: Optional[list] = None,
     ) -> str:
         """
         Gera resposta via Ollama.
@@ -196,6 +253,7 @@ class MotorLinguagem:
             max_tokens      : limite de tokens gerados
             temperatura     : criatividade (0 = determinístico, >1 = mais aleatório)
             historico       : lista de (pergunta, resposta) das últimas trocas da conversa
+            fatos           : fatos aprendidos nas conversas (dicts com conteudo e data_hora)
 
         Returns:
             Texto da resposta gerada, ou "" se o Ollama estiver indisponível.
@@ -205,7 +263,7 @@ class MotorLinguagem:
             if not self.disponivel:
                 return ""
 
-        sistema = montar_sistema()
+        sistema = montar_sistema(fatos)
         if contexto_athena and contexto_athena.strip():
             sistema += (
                 "\n\nTrechos da memória da ATHENA que podem ser úteis (use só o que for relevante "
@@ -240,3 +298,70 @@ class MotorLinguagem:
         except Exception as erro:
             print(f"[ATHENA] Motor Ollama: erro na geração — {erro}")
             return ""
+
+    def extrair_fatos(self, pergunta: str, resposta: str, fatos_existentes: Optional[list] = None) -> Optional[list]:
+        """
+        Lê uma troca (mensagem do Gustavo + resposta da ATHENA) e devolve fatos duradouros.
+
+        Chamada extra ao Ollama, em JSON ("format": "json"), sem "pensar" e com temperatura 0.2.
+        Só a mensagem do Gustavo é fonte de fato; a resposta da ATHENA é apenas contexto.
+
+        Returns:
+            Lista de dicts {"fato": str, "substitui": str | None} (pode ser vazia),
+            ou None se o Ollama estiver indisponível, falhar ou devolver JSON inválido.
+        """
+        if not self.disponivel:
+            return None
+
+        guardados = "\n".join(
+            f"- {f.get('id', '?')}: {f.get('conteudo', '')}" for f in (fatos_existentes or [])
+        ) or "(nenhum)"
+        ja_sabe = "\n\n".join(p for p in (_ler(ARQ_SOBRE_GUSTAVO), _ler(ARQ_PERFIL_HUMANO)) if p) or "(nada)"
+
+        conteudo_usuario = (
+            "# O que a ATHENA já sabe sobre o Gustavo (escrito por ele; não repita)\n"
+            f"{ja_sabe}\n\n"
+            "# Fatos já guardados (id: fato)\n"
+            f"{guardados}\n\n"
+            "# MENSAGEM DO GUSTAVO (única fonte de fatos)\n"
+            f"{pergunta}\n\n"
+            "# RESPOSTA DA ATHENA (só contexto; NUNCA é fonte de fato)\n"
+            f"{resposta}\n\n"
+            'Responda só com o JSON {"fatos": [...]}.'
+        )
+
+        dados = {
+            "model": MODELO,
+            "messages": [
+                {"role": "system", "content": INSTRUCOES_EXTRACAO},
+                {"role": "user", "content": conteudo_usuario},
+            ],
+            "stream": False,
+            "format": "json",
+            "options": {
+                "temperature": 0.2,
+                "num_ctx": NUM_CTX,
+                "num_predict": 512,
+            },
+        }
+        if self._suporta_think:
+            dados["think"] = False
+
+        try:
+            resposta_http = requests.post(OLLAMA_CHAT, json=dados, timeout=120)
+            if resposta_http.status_code == 400 and "think" in dados:
+                self._suporta_think = False
+                dados.pop("think")
+                resposta_http = requests.post(OLLAMA_CHAT, json=dados, timeout=120)
+            resposta_http.raise_for_status()
+            texto = resposta_http.json().get("message", {}).get("content", "")
+            resultado = json.loads(texto)
+        except Exception as erro:
+            print(f"[ATHENA] Memória: extração ignorada ({erro.__class__.__name__}: {erro}).")
+            return None
+
+        fatos = resultado.get("fatos") if isinstance(resultado, dict) else None
+        if not isinstance(fatos, list):
+            print("[ATHENA] Memória: extração ignorada (JSON sem a lista \"fatos\").")
+            return None
+        return fatos
