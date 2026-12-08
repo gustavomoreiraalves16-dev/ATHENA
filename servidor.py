@@ -10,11 +10,12 @@ from flask import Flask, jsonify, redirect, render_template, request, session, u
 
 from aprendizado import AprendizadoOnline
 from memoria import MemoriaAthena
+from motor_linguagem import MODELO
 from processador_texto import extrair_texto_pdf, extrair_texto_txt, quebrar_em_chunks, treinar_texto_longo
 from transformer import AthenaTransformer
 from tokenizador import Tokenizador
 
-VERSAO = "3.0.0-gpt2"
+VERSAO = "4.4"
 LEMA = "Scientia et Ratio"
 FUNDACAO = "10 de abril de 2026"
 
@@ -362,7 +363,7 @@ def progresso_treinamento(id_treino: str):
 
 @app.post("/mensagem")
 def mensagem():
-    """Recebe mensagem do usuário e devolve resposta e confiança normalizada."""
+    """Recebe mensagem do usuário e devolve a resposta da ATHENA."""
     payload: Dict[str, str] = request.get_json(silent=True) or {}
     mensagem_usuario = (payload.get("mensagem") or "").strip()
 
@@ -375,7 +376,6 @@ def mensagem():
         resposta_texto, confianca = processar_comando_aprender(resto)
         return jsonify({
             "resposta": resposta_texto,
-            "confianca": round(confianca, 2),
             "eh_comando": True
         })
 
@@ -385,7 +385,6 @@ def mensagem():
         resposta_texto, confianca = processar_comando_treinar(resto)
         return jsonify({
             "resposta": resposta_texto,
-            "confianca": round(confianca, 2),
             "eh_comando": True
         })
     
@@ -394,7 +393,6 @@ def mensagem():
         resposta_texto, confianca = processar_comando_status()
         return jsonify({
             "resposta": resposta_texto,
-            "confianca": round(confianca, 2),
             "eh_comando": True
         })
 
@@ -407,7 +405,6 @@ def mensagem():
 
     return jsonify({
         "resposta": resposta_texto,
-        "confianca": round(confianca, 2),
         "eh_comando": False
     })
 
@@ -454,16 +451,12 @@ def feedback():
 
 @app.get("/status")
 def status():
-    """Exibe informações gerais de versão, volume de memória e vocabulário."""
-    with LOCK_MODELO:
-        return jsonify(
-            {
-                "versao": VERSAO,
-                "lema": LEMA,
-                "total_memorias": MEMORIA.total_memorias(),
-                "vocabulario": TOKENIZADOR.tamanho_vocab,
-            }
-        )
+    """Exibe versão, lema e modelo de linguagem em uso (rodapé da interface)."""
+    return jsonify({
+        "versao": VERSAO,
+        "lema": LEMA,
+        "modelo": MODELO,
+    })
 
 
 if __name__ == "__main__":

@@ -37,6 +37,9 @@ from pathlib import Path
 from typing import Optional
 
 import requests
+from dotenv import load_dotenv
+
+load_dotenv()
 
 # Pasta do projeto (onde está este arquivo)
 PASTA_PROJETO = Path(__file__).resolve().parent

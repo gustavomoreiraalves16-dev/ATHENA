@@ -269,11 +269,97 @@
       border-color: #5a4000;
     }
 
-    .confianca {
-      margin-top: 5px;
+    /* Markdown renderizado nas respostas da ATHENA */
+    .md > :first-child { margin-top: 0; }
+    .md > :last-child { margin-bottom: 0; }
+
+    .md p {
+      margin: 0 0 0.6em;
+    }
+
+    .md h1, .md h2, .md h3 {
+      color: var(--gold-strong);
+      line-height: 1.25;
+      margin: 0.8em 0 0.4em;
+    }
+
+    .md h1 { font-size: 1.25rem; }
+    .md h2 { font-size: 1.12rem; }
+    .md h3 { font-size: 1rem; }
+
+    .md ul, .md ol {
+      margin: 0 0 0.6em;
+      padding-left: 1.4em;
+    }
+
+    .md li {
+      margin: 0.15em 0;
+    }
+
+    .md code {
+      font-family: Consolas, "Cascadia Mono", "Courier New", monospace;
+      font-size: 0.88em;
+      background: #0e0e0e;
+      border: 1px solid #2c2c2c;
+      border-radius: 6px;
+      padding: 1px 5px;
+    }
+
+    .md pre {
+      margin: 0 0 0.6em;
+      background: #0e0e0e;
+      border: 1px solid #2c2c2c;
+      border-radius: 10px;
+      padding: 10px 12px;
+      overflow-x: auto;
+    }
+
+    .md pre code {
+      background: none;
+      border: 0;
+      padding: 0;
+      font-size: 0.86rem;
+      white-space: pre;
+    }
+
+    .md strong {
+      color: #f3f3f3;
+    }
+
+    /* Indicador "pensando..." */
+    .pensando {
       color: var(--muted);
-      font-size: 0.78rem;
-      padding-left: 2px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pensando .pontos {
+      display: inline-flex;
+      gap: 4px;
+    }
+
+    .pensando .pontos span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--gold);
+      animation: piscar 1.2s infinite ease-in-out;
+    }
+
+    .pensando .pontos span:nth-child(2) { animation-delay: 0.2s; }
+    .pensando .pontos span:nth-child(3) { animation-delay: 0.4s; }
+
+    @keyframes piscar {
+      0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+      40% { opacity: 1; transform: translateY(-3px); }
+    }
+
+    .btn:disabled,
+    .btn-secundario:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      filter: none;
     }
 
     .feedback {
@@ -746,7 +832,7 @@
             <span id="contadorCaracteres" class="contador-caracteres">0 / 30000</span>
             <div class="acoes-secundarias">
               <button id="btnTreinarTexto" class="btn-secundario" type="button">Treinar texto colado</button>
-              <button class="btn" type="submit">Enviar</button>
+              <button id="btnEnviar" class="btn" type="submit">Enviar</button>
             </div>
           </div>
         </div>
@@ -772,15 +858,131 @@
     const textoProgresso = document.getElementById("textoProgresso");
     const contadorCaracteres = document.getElementById("contadorCaracteres");
     const btnTreinarTexto = document.getElementById("btnTreinarTexto");
+    const btnEnviar = document.getElementById("btnEnviar");
 
     let arquivoSelecionado = null;
     let treinoArquivoAtivo = null;
     let temporizadorProgresso = null;
 
+    let aguardandoResposta = false;
+
     function escaparHtml(texto) {
-      const div = document.createElement("div");
-      div.innerText = texto;
-      return div.innerHTML;
+      return String(texto ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    // Formatação dentro de uma linha (texto JÁ escapado): código inline, negrito, itálico.
+    function formatarInline(texto) {
+      const codigos = [];
+      // Protege o código inline para não receber negrito/itálico.
+      let s = texto.replace(/`([^`]+)`/g, (_, codigo) => {
+        codigos.push(codigo);
+        return `\u0000${codigos.length - 1}\u0000`;
+      });
+      s = s.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, "<strong>$1</strong>");
+      s = s.replace(/__(?=\S)([\s\S]*?\S)__/g, "<strong>$1</strong>");
+      s = s.replace(/(^|[^*\w])\*(?=[^\s*])([^*]*?[^\s*])\*(?![*\w])/g, "$1<em>$2</em>");
+      s = s.replace(/(^|[^_\w])_(?=[^\s_])([^_]*?[^\s_])_(?![_\w])/g, "$1<em>$2</em>");
+      return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codigos[Number(i)]}</code>`);
+    }
+
+    // Markdown mínimo e local (sem CDN). Escapa TODO o HTML antes de formatar,
+    // então só as tags geradas aqui chegam ao DOM.
+    function renderizarMarkdown(texto) {
+      const linhas = escaparHtml(String(texto ?? "").replace(/\u0000/g, ""))
+        .replace(/\r\n?/g, "\n")
+        .split("\n");
+      const saida = [];
+      let paragrafo = [];
+      let lista = null; // { tipo: "ul" | "ol", inicio: número, itens: [[linhas]] }
+
+      const fecharParagrafo = () => {
+        if (paragrafo.length) {
+          saida.push(`<p>${paragrafo.map(formatarInline).join("<br>")}</p>`);
+          paragrafo = [];
+        }
+      };
+      const fecharLista = () => {
+        if (lista) {
+          const inicio = lista.tipo === "ol" && lista.inicio !== 1 ? ` start="${lista.inicio}"` : "";
+          const itens = lista.itens
+            .map((item) => `<li>${item.map(formatarInline).join("<br>")}</li>`)
+            .join("");
+          saida.push(`<${lista.tipo}${inicio}>${itens}</${lista.tipo}>`);
+          lista = null;
+        }
+      };
+      const fecharTudo = () => {
+        fecharParagrafo();
+        fecharLista();
+      };
+      const abrirItem = (tipo, conteudo, inicio = 1) => {
+        fecharParagrafo();
+        if (!lista || lista.tipo !== tipo) {
+          fecharLista();
+          lista = { tipo, inicio, itens: [] };
+        }
+        lista.itens.push([conteudo]);
+      };
+
+      for (let i = 0; i < linhas.length; i++) {
+        const linha = linhas[i];
+
+        // Bloco de código ``` ... ``` (conteúdo só escapado, sem formatação)
+        if (/^\s*```/.test(linha)) {
+          fecharTudo();
+          const codigo = [];
+          i++;
+          while (i < linhas.length && !/^\s*```\s*$/.test(linhas[i])) {
+            codigo.push(linhas[i]);
+            i++;
+          }
+          saida.push(`<pre><code>${codigo.join("\n")}</code></pre>`);
+          continue;
+        }
+
+        // Linha em branco fecha o parágrafo; a lista continua se o próximo item for do mesmo tipo.
+        if (!linha.trim()) {
+          fecharParagrafo();
+          continue;
+        }
+
+        const titulo = linha.match(/^\s{0,3}(#{1,6})\s+(.+)$/);
+        if (titulo) {
+          fecharTudo();
+          const nivel = Math.min(titulo[1].length, 3);
+          saida.push(`<h${nivel}>${formatarInline(titulo[2].trim())}</h${nivel}>`);
+          continue;
+        }
+
+        const itemLista = linha.match(/^\s*[-*+]\s+(.*)$/);
+        if (itemLista) {
+          abrirItem("ul", itemLista[1]);
+          continue;
+        }
+
+        const itemNumerado = linha.match(/^\s*(\d{1,9})[.)]\s+(.*)$/);
+        if (itemNumerado) {
+          abrirItem("ol", itemNumerado[2], parseInt(itemNumerado[1], 10));
+          continue;
+        }
+
+        // Linha recuada logo após um item: continuação do item.
+        if (lista && /^\s+/.test(linha)) {
+          lista.itens[lista.itens.length - 1].push(linha.trim());
+          continue;
+        }
+
+        fecharLista();
+        paragrafo.push(linha);
+      }
+
+      fecharTudo();
+      return saida.join("");
     }
 
     function rolarParaBaixo() {
@@ -823,7 +1025,7 @@
       }
     }
 
-    function criarBolha(tipo, texto, confianca = null, contexto = null, ehComando = false) {
+    function criarBolha(tipo, texto, contexto = null, ehComando = false) {
       const wrap = document.createElement("div");
       wrap.className = `msg-wrap ${tipo}`;
 
@@ -832,18 +1034,21 @@
       if (ehComando) {
         bloco.classList.add("comando");
       }
-      bloco.innerHTML = escaparHtml(texto).replace(/\n/g, "<br>");
+
+      if (tipo === "athena") {
+        // Resposta da ATHENA: markdown renderizado (com escape prévio).
+        const conteudo = document.createElement("div");
+        conteudo.className = "md";
+        conteudo.innerHTML = renderizarMarkdown(texto);
+        bloco.appendChild(conteudo);
+      } else {
+        // Mensagem do usuário: texto puro, só escapado.
+        bloco.innerHTML = escaparHtml(texto).replace(/\n/g, "<br>");
+      }
 
       wrap.appendChild(bloco);
 
       if (tipo === "athena") {
-        if (typeof confianca === "number" && !ehComando) {
-          const conf = document.createElement("div");
-          conf.className = "confianca";
-          conf.textContent = `Confiança estimada: ${Math.round(confianca * 100)}%`;
-          bloco.appendChild(conf);
-        }
-
         if (!contexto || ehComando) {
           mensagensEl.appendChild(wrap);
           rolarParaBaixo();
@@ -972,7 +1177,11 @@
         }
 
         const dados = await resposta.json();
-        statusGeral.textContent = `ATHENA v${dados.versao} | Memórias: ${dados.total_memorias} | Vocabulário: ${dados.vocabulario}`;
+        const partes = [`ATHENA v${dados.versao}`];
+        if (dados.modelo) {
+          partes.push(dados.modelo);
+        }
+        statusGeral.textContent = partes.join(" · ");
       } catch (erro) {
         statusGeral.textContent = "ATHENA online. Status detalhado indisponível no momento.";
       }
@@ -992,21 +1201,21 @@
         if (dados.status === "concluido") {
           encerrarAcompanhamentoTreino();
           statusGeral.textContent = dados.mensagem;
-          criarBolha("athena", dados.mensagem, 1, "", true);
+          criarBolha("athena", dados.mensagem, "", true);
           limparArquivoSelecionado();
         }
 
         if (dados.status === "erro") {
           encerrarAcompanhamentoTreino();
           statusGeral.textContent = dados.mensagem;
-          criarBolha("athena", dados.mensagem, 0, "", true);
+          criarBolha("athena", dados.mensagem, "", true);
           btnTreinarArquivo.disabled = false;
           treinoArquivoAtivo = null;
         }
       } catch (erro) {
         encerrarAcompanhamentoTreino();
         statusGeral.textContent = "Falha ao acompanhar o treinamento do arquivo.";
-        criarBolha("athena", "Não foi possível acompanhar o progresso do arquivo anexado.", 0, "", true);
+        criarBolha("athena", "Não foi possível acompanhar o progresso do arquivo anexado.", "", true);
         btnTreinarArquivo.disabled = false;
         treinoArquivoAtivo = null;
       }
@@ -1051,36 +1260,70 @@
         btnRemoverArquivo.disabled = false;
         treinoArquivoAtivo = null;
         statusGeral.textContent = erro.message || "Falha ao iniciar o treinamento do arquivo.";
-        criarBolha("athena", statusGeral.textContent, 0, "", true);
+        criarBolha("athena", statusGeral.textContent, "", true);
       }
     }
 
+    function criarBolhaPensando() {
+      const wrap = document.createElement("div");
+      wrap.className = "msg-wrap athena";
+      wrap.innerHTML = `
+        <div class="msg athena" aria-live="polite">
+          <span class="pensando">pensando<span class="pontos"><span></span><span></span><span></span></span></span>
+        </div>
+      `;
+      mensagensEl.appendChild(wrap);
+      rolarParaBaixo();
+      return wrap;
+    }
+
+    function definirAguardando(ativo) {
+      aguardandoResposta = ativo;
+      btnEnviar.disabled = ativo;
+      btnTreinarTexto.disabled = ativo;
+    }
+
     async function enviarMensagemTexto(texto, textoExibido = null) {
-      if (!texto) {
+      // Bloqueia envios duplicados enquanto a resposta anterior não chega.
+      if (!texto || aguardandoResposta) {
         return;
       }
 
+      definirAguardando(true);
       criarBolha("user", textoExibido || texto);
       inputMensagem.value = "";
       ajustarAlturaInput();
       inputMensagem.focus();
+      const pensando = criarBolhaPensando();
 
       try {
-        const resposta = await fetch("/mensagem", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mensagem: texto }),
-        });
+        let dados = null;
+        try {
+          const resposta = await fetch("/mensagem", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mensagem: texto }),
+          });
 
-        if (!resposta.ok) {
-          throw new Error("falha na resposta");
+          if (!resposta.ok) {
+            throw new Error("falha na resposta");
+          }
+
+          dados = await resposta.json();
+        } catch (erro) {
+          dados = null;
         }
 
-        const dados = await resposta.json();
-        const ehComando = dados.eh_comando || false;
-        criarBolha("athena", dados.resposta, Number(dados.confianca || 0), texto, ehComando);
-      } catch (erro) {
-        criarBolha("athena", "Não consegui responder agora. Tente novamente em instantes.", 0, texto, false);
+        pensando.remove();
+        if (dados && typeof dados.resposta === "string") {
+          criarBolha("athena", dados.resposta, texto, Boolean(dados.eh_comando));
+        } else {
+          criarBolha("athena", "Não consegui responder agora. Tente novamente em instantes.", texto, false);
+        }
+      } finally {
+        pensando.remove();
+        definirAguardando(false);
+        inputMensagem.focus();
       }
     }
 
@@ -1115,7 +1358,7 @@
       if (!nomeMinusculo.endsWith(".pdf") && !nomeMinusculo.endsWith(".txt")) {
         inputArquivo.value = "";
         statusGeral.textContent = "Formato inválido. Anexe apenas arquivos .pdf ou .txt.";
-        criarBolha("athena", "Formato inválido. Use apenas arquivos .pdf ou .txt.", 0, "", true);
+        criarBolha("athena", "Formato inválido. Use apenas arquivos .pdf ou .txt.", "", true);
         return;
       }
 
@@ -1143,12 +1386,7 @@
       }
     });
 
-    criarBolha(
-      "athena",
-      "Núcleo ATHENA inicializado. Envie uma mensagem para começar.",
-      1,
-      ""
-    );
+    criarBolha("athena", "Núcleo ATHENA inicializado. Envie uma mensagem para começar.");
     carregarStatus();
     ajustarAlturaInput();
     inputMensagem.focus();
