@@ -1,6 +1,6 @@
 """motor_linguagem.py — Motor de linguagem via Ollama para o sistema ATHENA.
 
-Versão   : 4.3.0-ollama
+Versão   : 4.4.0-ollama
 Modelo   : gemma4:e4b (executado localmente pelo Ollama, GPU via Vulkan)
            Pode ser trocado sem mexer no código: ATHENA_MODELO=<modelo> no .env
 
@@ -11,6 +11,10 @@ Pré-requisito:
 Modo degradado:
   Se o Ollama não estiver acessível, gerar_resposta() retorna "" e o
   AprendizadoOnline usa automaticamente o sistema de fallback por similaridade.
+
+Mudanças da 4.4.0:
+  - Recebe as últimas trocas da conversa (historico) e manda junto ao modelo
+  - Data e hora atuais entram na mensagem de sistema
 
 Mudanças da 4.3.0:
   - Perfil humano lido de data/perfil_humano.md (privado), com regra de discrição
@@ -28,6 +32,7 @@ Mudanças da 4.1.0:
 """
 
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -80,9 +85,21 @@ def _ler(arquivo: Path) -> str:
         return ""
 
 
+DIAS_SEMANA = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira",
+               "sexta-feira", "sábado", "domingo"]
+
+# Quantas trocas anteriores da conversa vão junto com cada pergunta
+MAX_TROCAS = 6
+
+
 def montar_sistema() -> str:
-    """Monta a mensagem de sistema: personalidade + fatos sobre o Gustavo."""
-    partes = [_ler(ARQ_PERSONALIDADE) or SISTEMA_RESERVA]
+    """Monta a mensagem de sistema: personalidade + data/hora + fatos sobre o Gustavo."""
+    agora = datetime.now()
+    partes = [
+        _ler(ARQ_PERSONALIDADE) or SISTEMA_RESERVA,
+        f"# Momento atual\nAgora é {DIAS_SEMANA[agora.weekday()]}, {agora:%d/%m/%Y}, {agora:%H:%M} "
+        "(horário de Brasília). Use isso para datas, prazos, idades e saudações.",
+    ]
     sobre = _ler(ARQ_SOBRE_GUSTAVO)
     if sobre:
         partes.append("# O que você sabe sobre o Gustavo\n" + sobre)
@@ -126,12 +143,23 @@ class MotorLinguagem:
         except requests.exceptions.RequestException:
             print("[ATHENA] Motor Ollama: servidor não encontrado em localhost:11434. Modo degradado ativado.")
 
+    @staticmethod
+    def _montar_mensagens(sistema: str, pergunta: str, historico: Optional[list]) -> list:
+        """Sistema + últimas trocas da conversa + pergunta atual."""
+        mensagens = [{"role": "system", "content": sistema}]
+        for pergunta_ant, resposta_ant in (historico or [])[-MAX_TROCAS:]:
+            mensagens.append({"role": "user", "content": str(pergunta_ant)})
+            mensagens.append({"role": "assistant", "content": str(resposta_ant)})
+        mensagens.append({"role": "user", "content": pergunta})
+        return mensagens
+
     def gerar_resposta(
         self,
         pergunta: str,
         contexto_athena: Optional[str] = None,
         max_tokens: int = 1024,
         temperatura: float = 0.7,
+        historico: Optional[list] = None,
     ) -> str:
         """
         Gera resposta via Ollama.
@@ -141,6 +169,7 @@ class MotorLinguagem:
             contexto_athena : fatos/estudos relevantes da memória da ATHENA
             max_tokens      : limite de tokens gerados
             temperatura     : criatividade (0 = determinístico, >1 = mais aleatório)
+            historico       : lista de (pergunta, resposta) das últimas trocas da conversa
 
         Returns:
             Texto da resposta gerada, ou "" se o Ollama estiver indisponível.
@@ -159,10 +188,7 @@ class MotorLinguagem:
 
         dados = {
             "model": MODELO,
-            "messages": [
-                {"role": "system", "content": sistema},
-                {"role": "user", "content": pergunta},
-            ],
+            "messages": self._montar_mensagens(sistema, pergunta, historico),
             "stream": False,
             "options": {
                 "num_predict": max_tokens,

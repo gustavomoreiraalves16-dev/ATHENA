@@ -315,48 +315,53 @@ class AprendizadoOnline:
 
     def gerar_resposta(self, pergunta: str) -> str:
         """
-        Gera resposta com abordagem híbrida GPT-2 + recuperação por similaridade.
+        Gera a resposta da ATHENA (etapa 4c, dez/2026).
 
         Fluxo:
-        1. Calcula similaridade cosseno da pergunta com pares conhecidos.
-        2. Se confiança >= 0.85: usa resposta memorizada (alta confiança).
-        3. Usa GPT-2 português com contexto dos estudos relevantes da memória.
-        4. Fallback: busca formatada nos estudos registrados.
-        5. Fallback final: melhor similaridade abaixo do limiar ou mensagem honesta.
+        1. Com o Ollama disponível: toda resposta passa pelo modelo de linguagem,
+           com a personalidade, os fatos do Gustavo e as últimas trocas da conversa.
+        2. Modo degradado (Ollama fora): usa a memória por similaridade, como antes.
+        As respostas saem sem prefixo, para não sujar a memória ao receber feedback.
         """
+        from collections import deque
+
+        if not hasattr(self, "_historico_recente"):
+            self._historico_recente = deque(maxlen=6)
+
+        # 1) Caminho principal: modelo de linguagem com contexto da conversa
+        if getattr(self.motor, "disponivel", False):
+            contexto = self._buscar_conteudo_estudos(pergunta)
+            texto = self.motor.gerar_resposta(
+                pergunta,
+                contexto_athena=contexto or None,
+                historico=list(self._historico_recente),
+            )
+            if texto:
+                # Guarda a troca (resposta encurtada para não estourar o contexto)
+                self._historico_recente.append((pergunta, texto[:1500]))
+                return texto
+
+        # 2) Modo degradado: memória por similaridade
         ids = self.tokenizador.codificar(pergunta, expandir_vocab=False)
         self._garantir_dimensao_rede()
         tamanho = self.tokenizador.tamanho_vocab
         vetor_pergunta = self._vetor_bag_of_words_ids(ids, tamanho)
-
-        # 1) Busca por similaridade nos pares conhecidos
         resposta, confianca, tema_mais_proximo = self._encontrar_resposta_similar(vetor_pergunta)
 
-        # 2) Se confiança >= 0.85: usa diretamente a resposta memorizada
         if resposta and confianca >= 0.85:
-            confianca_pct = int(round(confianca * 100))
-            return f"ATHENA (confiança: {confianca_pct}%): {resposta}"
+            return resposta
 
-        # 3) Usa GPT-2 com contexto dos estudos relevantes da memória da ATHENA
-        contexto = self._buscar_conteudo_estudos(pergunta)
-        texto_gpt2 = self.motor.gerar_resposta(pergunta, contexto_athena=contexto or None)
-        if texto_gpt2:
-            return f"ATHENA (gerado): {texto_gpt2}"
-
-        # 4) Tenta recuperar conteúdo relevante da memória de estudos
         resposta_estudo = self._buscar_resposta_em_estudos(pergunta)
         if resposta_estudo:
             return resposta_estudo
 
-        # 5) Fallback: usa melhor resultado de similaridade (mesmo abaixo de 0.85)
         if resposta:
-            confianca_pct = int(round(max(0.0, min(1.0, confianca)) * 100))
-            return f"ATHENA (confiança: {confianca_pct}%): {resposta}"
+            return resposta
 
         tema = tema_mais_proximo if tema_mais_proximo else "um tema ainda não catalogado"
         return (
-            "Ainda estou aprendendo sobre isso. "
-            f"O mais próximo que sei é sobre: {tema}. Pode me ensinar?"
+            "Estou sem acesso ao meu modelo de linguagem agora (Ollama fora do ar). "
+            f"O mais próximo que tenho na memória é sobre: {tema}."
         )
 
     def treinar_par(
