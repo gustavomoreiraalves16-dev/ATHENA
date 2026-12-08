@@ -70,6 +70,7 @@ class MemoriaAthena:
             }
         )
 
+    # KEEP: sem chamadas hoje; será usado pela memória de longo prazo automática (item 6 do roteiro).
     def adicionar_fato(self, conteudo: str, fonte: str = "usuario") -> None:
         self.dados["fatos"].append(
             {

@@ -8,7 +8,6 @@
     :root {
       --bg: #0a0a0a;
       --panel: #131313;
-      --panel-2: #1a1a1a;
       --text: #e0e0e0;
       --muted: #9c9c9c;
       --gold: #c9a84c;
@@ -16,7 +15,6 @@
       --user: #2a2a2a;
       --athena: #181818;
       --ok: #4ea66e;
-      --err: #b95b5b;
       --border: rgba(201, 168, 76, 0.2);
       --shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
       --radius: 16px;
@@ -804,17 +802,17 @@
           </div>
           <button id="btnRemoverArquivo" class="btn-mini btn-remover-arquivo" type="button">Remover</button>
         </div>
-        <button id="btnTreinarArquivo" class="btn btn-treino-arquivo" type="button">Treinar ATHENA com este arquivo</button>
+        <button id="btnTreinarArquivo" class="btn btn-treino-arquivo" type="button">Estudar este arquivo</button>
       </section>
       <section id="painelProgresso" class="painel-progresso" hidden>
         <div class="progresso-topo">
-          <p class="progresso-titulo">Treinamento em andamento</p>
+          <p class="progresso-titulo">Estudo em andamento</p>
           <span class="progresso-percentual" id="percentualProgresso">0%</span>
         </div>
         <div class="barra-progresso" aria-hidden="true">
           <div id="barraProgresso" class="barra-progresso-preenchimento"></div>
         </div>
-        <div id="textoProgresso" class="progresso-texto">Aguardando arquivo para treinamento...</div>
+        <div id="textoProgresso" class="progresso-texto">Aguardando arquivo para estudo...</div>
       </section>
       <form id="formMensagem" class="rodape-input" autocomplete="off">
         <label class="btn-anexo" for="inputArquivo" aria-label="Anexar arquivo" title="Anexar arquivo">📎</label>
@@ -831,7 +829,7 @@
           <div class="acoes-mensagem">
             <span id="contadorCaracteres" class="contador-caracteres">0 / 30000</span>
             <div class="acoes-secundarias">
-              <button id="btnTreinarTexto" class="btn-secundario" type="button">Treinar texto colado</button>
+              <button id="btnTreinarTexto" class="btn-secundario" type="button">Estudar texto colado</button>
               <button id="btnEnviar" class="btn" type="submit">Enviar</button>
             </div>
           </div>
@@ -1004,7 +1002,7 @@
       const valor = Math.max(0, Math.min(100, Number(percentual || 0)));
       barraProgresso.style.width = `${valor}%`;
       percentualProgresso.textContent = `${Math.round(valor)}%`;
-      textoProgresso.textContent = mensagem || "Treinamento em andamento...";
+      textoProgresso.textContent = mensagem || "Estudo em andamento...";
       painelProgresso.hidden = false;
     }
 
@@ -1085,6 +1083,7 @@
           btErr.disabled = true;
           const ok = await enviarFeedback({
             mensagem: contexto,
+            resposta: texto,
             correta: "",
             aprovado: true,
           });
@@ -1117,6 +1116,7 @@
           btConfirmar.disabled = true;
           const ok = await enviarFeedback({
             mensagem: contexto,
+            resposta: texto,
             correta: valor,
             aprovado: false,
           });
@@ -1161,7 +1161,7 @@
           throw new Error("Falha ao enviar feedback");
         }
 
-        statusGeral.textContent = "Feedback registrado e aprendizado aplicado.";
+        statusGeral.textContent = "Feedback registrado.";
         return true;
       } catch (erro) {
         statusGeral.textContent = "Não foi possível registrar o feedback agora.";
@@ -1196,7 +1196,7 @@
           throw new Error(dados.erro || "Não foi possível consultar o progresso.");
         }
 
-        atualizarProgresso(dados.percentual || 0, dados.mensagem || "Treinamento em andamento...");
+        atualizarProgresso(dados.percentual || 0, dados.mensagem || "Estudo em andamento...");
 
         if (dados.status === "concluido") {
           encerrarAcompanhamentoTreino();
@@ -1214,7 +1214,7 @@
         }
       } catch (erro) {
         encerrarAcompanhamentoTreino();
-        statusGeral.textContent = "Falha ao acompanhar o treinamento do arquivo.";
+        statusGeral.textContent = "Falha ao acompanhar o estudo do arquivo.";
         criarBolha("athena", "Não foi possível acompanhar o progresso do arquivo anexado.", "", true);
         btnTreinarArquivo.disabled = false;
         treinoArquivoAtivo = null;
@@ -1238,7 +1238,7 @@
       payload.append("arquivo", arquivoSelecionado);
       btnTreinarArquivo.disabled = true;
       btnRemoverArquivo.disabled = true;
-      atualizarProgresso(2, "Enviando arquivo para treinamento...");
+      atualizarProgresso(2, "Enviando arquivo para estudo...");
 
       try {
         const resposta = await fetch("/treinar-arquivo", {
@@ -1248,18 +1248,18 @@
         const dados = await resposta.json();
 
         if (!resposta.ok) {
-          throw new Error(dados.erro || "Falha ao iniciar treinamento do arquivo.");
+          throw new Error(dados.erro || "Falha ao iniciar o estudo do arquivo.");
         }
 
         treinoArquivoAtivo = dados.id_treino;
-        statusGeral.textContent = `Arquivo recebido: ${dados.nome_arquivo}. ATHENA iniciou o treinamento.`;
+        statusGeral.textContent = `Arquivo recebido: ${dados.nome_arquivo}. ATHENA iniciou o estudo.`;
         atualizarProgresso(4, "Processando arquivo...");
         iniciarAcompanhamentoTreino(dados.id_treino);
       } catch (erro) {
         btnTreinarArquivo.disabled = false;
         btnRemoverArquivo.disabled = false;
         treinoArquivoAtivo = null;
-        statusGeral.textContent = erro.message || "Falha ao iniciar o treinamento do arquivo.";
+        statusGeral.textContent = erro.message || "Falha ao iniciar o estudo do arquivo.";
         criarBolha("athena", statusGeral.textContent, "", true);
       }
     }
@@ -1314,6 +1314,7 @@
           dados = null;
         }
 
+        // KEEP: remove o "pensando..." ANTES de mostrar a resposta; o remove() do finally só cobre erros.
         pensando.remove();
         if (dados && typeof dados.resposta === "string") {
           criarBolha("athena", dados.resposta, texto, Boolean(dados.eh_comando));
@@ -1340,9 +1341,9 @@
         return;
       }
 
-      // Evita poluir o chat com todo o conteúdo bruto e registra intenção explícita do usuário.
+      // Salva o texto como estudo sem poluir o chat com todo o conteúdo bruto.
       const resumo = texto.length > 120 ? `${texto.slice(0, 120)}...` : texto;
-      await enviarMensagemTexto(`!treinar ${texto}`, `[Treino de texto longo] ${resumo}`);
+      await enviarMensagemTexto(`!estudar ${texto}`, `[Estudo de texto] ${resumo}`);
     }
 
     formMensagem.addEventListener("submit", enviarMensagem);

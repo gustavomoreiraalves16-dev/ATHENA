@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Callable, List, Optional
 from pypdf import PdfReader
 
 if TYPE_CHECKING:
-    from aprendizado import AprendizadoOnline
+    from memoria import MemoriaAthena
 
 
 def _normalizar_espacos(texto: str) -> str:
@@ -101,25 +101,26 @@ def extrair_texto_txt(caminho_arquivo: str) -> str:
         return arquivo.read().strip()
 
 
-def treinar_texto_longo(
+def estudar_texto_longo(
     texto: str,
-    aprendizado: "AprendizadoOnline",
+    memoria: "MemoriaAthena",
     callback_progresso: Optional[Callable[[int, int, str], None]] = None,
-    origem: str = "texto",
 ) -> int:
     """
-    Quebra o texto em chunks e treina sequencialmente cada parte.
+    Quebra o texto em trechos de ~100 palavras e salva cada um como estudo na memória.
 
-    O callback recebe: índice atual, total de chunks e o texto do chunk atual.
+    Os estudos entram depois como contexto para o modelo de linguagem. Nada é treinado.
+    O callback recebe: índice atual, total de trechos e o texto do trecho atual.
+    Não grava o arquivo: quem chama decide quando chamar memoria.salvar().
     """
     chunks = quebrar_em_chunks(texto)
     if not chunks:
-        raise ValueError("Nenhum texto válido foi encontrado para treinamento.")
+        raise ValueError("Nenhum texto válido foi encontrado para estudo.")
 
     total_chunks = len(chunks)
     for indice, chunk in enumerate(chunks, start=1):
         if callback_progresso is not None:
             callback_progresso(indice, total_chunks, chunk)
-        aprendizado.aprender_conteudo(chunk, origem=origem)
+        memoria.adicionar_estudo(chunk)
 
     return total_chunks

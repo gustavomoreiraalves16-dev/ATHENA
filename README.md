@@ -2,17 +2,17 @@
 ### Artificial Tactical Heuristic Engine for Networked Agents
 > *Scientia et Ratio - Conhecimento e Razão*
 
-![Python](https://img.shields.io/badge/Python-3.x-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/Flask-3.x-000000?logo=flask&logoColor=white)
-![PyTorch](https://img.shields.io/badge/PyTorch-2.x-EE4C2C?logo=pytorch&logoColor=white)
+![Ollama](https://img.shields.io/badge/Ollama-local-000000)
 
 Criado por **Gustavo Moreira Alves** - 10 de abril de 2026
 
 ## 1. Sobre o Projeto
 
-A ATHENA é uma IA pessoal construída do zero em Python, com um Transformer decoder-only (estilo GPT) implementado em PyTorch, sem uso de frameworks de machine learning prontos além da base matemática.
+A ATHENA é uma IA pessoal 100% local, escrita em Python. As respostas são geradas por um modelo de linguagem rodando na própria máquina pelo [Ollama](https://ollama.com) (padrão: `gemma4:e4b`), com uma personalidade fixa, fatos sobre o criador, o contexto da conversa e uma memória de estudos que o usuário alimenta com textos e documentos.
 
-Ela aprende em tempo real com feedback do usuário, mantém memória persistente entre sessões e evolui continuamente com o uso. Além da interface de terminal, possui interface web completa com chat visual, upload de documentos para treinamento e acesso remoto via túnel externo.
+Ela mantém memória persistente entre sessões (histórico, feedbacks e estudos), tem interface web com chat visual e upload de documentos, e pode ser acessada remotamente por túnel externo.
 
 Mais do que um experimento técnico, a ATHENA representa um projeto de longo prazo: um legado digital vivo, construído para crescer junto com seu criador ao longo dos anos.
 
@@ -36,90 +36,92 @@ Não apenas para existir, mas para evoluir.
 
 ## 3. Funcionalidades
 
-- 🧠 Transformer decoder-only (GPT-style) com 4 blocos, d_model=128, 4 cabeças de atenção
-- 💬 Aprendizado em tempo real com feedback positivo e correção supervisionada
-- 💾 Memória persistente em JSON (histórico, fatos, padrões, estudos)
-- 🌐 Interface web com chat visual e barra de progresso de treinamento
-- 📄 Treinamento com arquivos .txt e .pdf via upload ou terminal
-- 🧩 Quebra automática de textos longos em chunks para aprendizado progressivo
+- 🧠 Respostas geradas por modelo de linguagem local via Ollama (troca de modelo pelo `.env`)
+- 🎭 Personalidade fixa em `personalidade.md` e fatos/perfil do criador em `data/` (privados)
+- 💬 Contexto da conversa: as últimas trocas vão junto com cada pergunta
+- 📚 Estudos: texto colado, upload de `.pdf`/`.txt` ou `!estudar` salvam o conteúdo na memória; o trecho mais relevante entra como contexto para o modelo
+- 💾 Memória persistente em JSON (histórico, feedbacks, padrões, estudos)
+- 👍 Feedback "Boa resposta" e "Corrigir" registrado na memória
+- 🌐 Interface web com markdown nas respostas e indicador de "pensando"
+- 🔌 Modo degradado: se o Ollama cair, a ATHENA avisa e tenta reconectar sozinha (a cada 30 s no máximo)
 - 📱 Acesso pelo iPhone via navegador (ngrok)
 - 🔒 Proteção por senha com sessão Flask
 
 ## 4. Tecnologias
 
-- Python 3.x
-- PyTorch — Transformer decoder-only do zero
+- Python 3.12
+- Ollama — execução local do modelo de linguagem (API `/api/chat`)
 - Flask — servidor web
-- HTML/CSS/JS puro — interface
+- HTML/CSS/JS puro — interface (sem CDN, funciona offline)
 - pypdf — extração de texto de PDF
-- python-dotenv — gerenciamento de credenciais
+- requests — comunicação com o Ollama
+- python-dotenv — credenciais e configuração
 - ngrok — acesso externo
 
-## 5. Arquitetura do Motor (v2.0)
-
-O motor de linguagem da ATHENA é um **Transformer decoder-only** implementado do zero com PyTorch:
+## 5. Arquitetura
 
 ```
-Entrada (tokens)
+Mensagem do usuário (interface web)
     ↓
-Embedding de tokens + Embedding posicional (aprendíveis)
+servidor.py  ── comandos (!estudar, !status) e feedback → memoria.py (data/memoria.json)
     ↓
-4× TransformerBlock
-    • MultiHeadAttention (4 cabeças, d_k=32, máscara causal)
-    • FeedForward (d_model=128 → d_ff=512 → d_model=128)
-    • Layer Normalization (Pre-LN) + Conexões residuais
+aprendizado.py
+    • busca nos estudos o trecho mais relevante para a pergunta
+    • junta as últimas trocas da conversa
     ↓
-LayerNorm final
+motor_linguagem.py
+    • mensagem de sistema: personalidade.md + data/hora + data/sobre_gustavo.md + data/perfil_humano.md
+    • + trecho de estudo (referência opcional) + histórico + pergunta
     ↓
-Projeção linear → logits do vocabulário
+Ollama (modelo local) → resposta
 ```
 
-A geração é autorregressiva com amostragem por temperatura (padrão T=0.8).
-O vocabulário cresce dinamicamente conforme novos textos são vistos, e os pesos são expandidos sem perder o que foi aprendido.
+Comandos no chat:
+
+| comando | o que faz |
+|---|---|
+| `!estudar [texto]` | divide o texto em trechos de ~100 palavras e salva como estudos (`!aprender` e `!treinar` são sinônimos) |
+| `!status` | versão, modelo, conexão com o Ollama e totais da memória |
 
 ## 6. Estrutura do Projeto
 
 ```text
 ATHENA/
-├── main.py              # Interface terminal (comandos !treinar, !aprender, !lembrar)
-├── servidor.py          # Servidor web Flask com rotas de chat e treinamento
-├── transformer.py       # Motor Transformer decoder-only (PyTorch)
-├── aprendizado.py       # Camada de aprendizado online — conecta todos os módulos
-├── tokenizador.py       # Tokenizador regex para português com vocabulário dinâmico
+├── servidor.py          # Servidor web Flask: login, chat, comandos, feedback, upload
+├── aprendizado.py       # Monta o contexto (estudos + conversa) e chama o motor; modo degradado
+├── motor_linguagem.py   # Conexão com o Ollama, mensagem de sistema e reconexão automática
 ├── memoria.py           # Persistência em JSON (histórico, fatos, padrões, estudos)
-├── processador_texto.py # Extração de PDF/TXT e divisão em chunks
-├── pretreino.py         # Script standalone de pré-treino em grande corpus (opcional)
+├── processador_texto.py # Extração de PDF/TXT, divisão em trechos e registro de estudos
+├── personalidade.md     # Personalidade da ATHENA (versionada)
 ├── templates/
 │   └── index.html       # Interface web completa (chat, login, upload, progresso)
 ├── iniciar.bat          # Inicia servidor Flask + ngrok em janelas separadas
 ├── parar.bat            # Encerra servidor e ngrok
-├── requirements.txt     # Dependências com versões fixadas
-└── data/                # Memória local — não versionado (vocabulario.json, pesos, etc.)
+├── requirements.txt     # Dependências
+├── DECISOES.md          # Registro de decisões do projeto
+└── data/                # Memória local — não versionado (memoria.json, sobre_gustavo.md, perfil_humano.md)
 ```
 
 ## 7. Como Instalar e Rodar
 
-```bash
+```powershell
 # Clonar o repositório
 git clone https://github.com/gustavomoreiraalves16-dev/ATHENA.git
 cd ATHENA
 
-# Criar ambiente virtual
+# Criar ambiente virtual e instalar dependências
 python -m venv .venv
-.venv\Scripts\activate
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 
-# Instalar dependências
-pip install -r requirements.txt
+# Instalar o Ollama (https://ollama.com) e baixar o modelo
+ollama pull gemma4:e4b
 
-# Configurar credenciais
-# Copiar .env.example para .env e preencher usuário e senha
+# Configurar credenciais: copiar .env.example para .env e preencher usuário e senha
+# Opcional: ATHENA_MODELO=<outro modelo do Ollama>
 copy .env.example .env
 
-# Rodar no terminal
-python main.py
-
-# Rodar interface web
-python servidor.py
+# Rodar a interface web
+.venv\Scripts\python.exe servidor.py
 
 # Em outro terminal (para acesso externo):
 ngrok http 5000
@@ -132,30 +134,20 @@ iniciar.bat   # abre servidor + ngrok automaticamente
 parar.bat     # encerra tudo
 ```
 
-## 8. Pré-treino (Opcional)
-
-Para treinar a ATHENA em um corpus externo antes de usar:
-
-1. Criar o arquivo `data/pretreino_pt.txt` com o corpus (uma sentença por linha)
-2. Executar: `python pretreino.py`
-
-O script constrói o vocabulário com os 50.000 tokens mais frequentes e treina o Transformer linha a linha, salvando checkpoints a cada 500 linhas.
-
-## 9. Roadmap - Próximas Versões
+## 8. Roadmap
 
 - v0.1 ✅ - Base funcional, interface web, acesso mobile
-- v2.0 ✅ - Transformer decoder-only (GPT-style) substituindo MLP
-- v0.2 - Contexto de conversa e normalização
-- v0.3 - Tags de conhecimento e modo diário
-- v0.4 - Reconhecimento e síntese de voz
-- v0.5 - Base de conhecimento da UFES
-- v1.0 - Legado digital completo
+- v2.0 ✅ - Rede neural própria (aposentada na v4.4)
+- v3.0 ✅ - Modelo pré-treinado em português (aposentado na v4.4)
+- v4.x ✅ - Motor via Ollama, personalidade fixa, contexto de conversa, markdown na interface
+- v4.4 ✅ - Limpeza do legado: estudos como contexto, sem treino de rede neural
+- Próximos: tags de conhecimento e modo diário, voz, base de conhecimento da UFES, legado digital completo
 
-## 10. Aviso de Privacidade
+## 9. Aviso de Privacidade
 
 A pasta `data/` contém memórias pessoais e é mantida fora do versionamento por privacidade. Cada instância da ATHENA é única para seu criador, carregando histórico, ajustes e padrões próprios ao longo do tempo.
 
-## 11. Créditos
+## 10. Créditos
 
 Criado e desenvolvido por **Gustavo Moreira Alves**
 Engenharia de Produção - UFES

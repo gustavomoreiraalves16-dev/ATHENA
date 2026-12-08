@@ -10,7 +10,8 @@ Pré-requisito:
 
 Modo degradado:
   Se o Ollama não estiver acessível, gerar_resposta() retorna "" e o
-  AprendizadoOnline usa automaticamente o sistema de fallback por similaridade.
+  AprendizadoOnline responde avisando que o modelo está indisponível.
+  A cada chamada em modo degradado, tenta reconectar (no máximo a cada 30 s).
 
 Mudanças da 4.4.0:
   - Recebe as últimas trocas da conversa (historico) e manda junto ao modelo
@@ -32,6 +33,7 @@ Mudanças da 4.1.0:
 """
 
 import os
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -64,6 +66,9 @@ OLLAMA_CHAT = f"{OLLAMA_BASE}/api/chat"
 # Modelo a ser usado pelo Ollama (sobrescrevível pelo .env)
 MODELO = os.getenv("ATHENA_MODELO", "gemma4:e4b")
 
+# Intervalo mínimo entre tentativas de reconexão ao Ollama em modo degradado (segundos)
+INTERVALO_RECONEXAO = 30
+
 # Tamanho da janela de contexto (cabe 100% na RX 6600 com o gemma4:e4b)
 NUM_CTX = 8192
 
@@ -92,6 +97,8 @@ DIAS_SEMANA = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira",
                "sexta-feira", "sábado", "domingo"]
 
 # Quantas trocas anteriores da conversa vão junto com cada pergunta
+# KEEP: repete o limite do aprendizado.py de propósito; protege quando outro módulo (ex.: voz)
+# chamar o motor direto, sem passar pelo aprendizado.py.
 MAX_TROCAS = 6
 
 
@@ -122,8 +129,8 @@ class MotorLinguagem:
 
     Modo degradado:
       Se o Ollama não estiver acessível, self.disponivel será False e
-      gerar_resposta() retornará "". O sistema híbrido do AprendizadoOnline
-      usará o fallback por similaridade.
+      gerar_resposta() retornará "". O AprendizadoOnline avisa que o modelo
+      está indisponível. gerar_resposta() tenta reconectar a cada 30 s no máximo.
     """
 
     def __init__(self) -> None:
@@ -131,6 +138,8 @@ class MotorLinguagem:
         self.disponivel: bool = False
         # Alguns modelos não aceitam o parâmetro "think"; detectado no primeiro uso
         self._suporta_think: bool = True
+        # Momento da última tentativa de conexão (limita as reconexões a uma a cada 30 s)
+        self._ultima_tentativa: float = time.monotonic()
 
         # Testa conectividade com o Ollama ao inicializar
         try:
@@ -145,6 +154,20 @@ class MotorLinguagem:
                 print(f"[ATHENA] Motor Ollama: resposta inesperada ({resposta.status_code}). Modo degradado ativado.")
         except requests.exceptions.RequestException:
             print("[ATHENA] Motor Ollama: servidor não encontrado em localhost:11434. Modo degradado ativado.")
+
+    def _tentar_reconectar(self) -> None:
+        """Em modo degradado, refaz o teste do /api/tags (no máximo uma vez a cada 30 s)."""
+        agora = time.monotonic()
+        if agora - self._ultima_tentativa < INTERVALO_RECONEXAO:
+            return
+        self._ultima_tentativa = agora
+        try:
+            resposta = requests.get(f"{OLLAMA_BASE}/api/tags", timeout=3)
+            if resposta.status_code == 200:
+                self.disponivel = True
+                print(f"[ATHENA] Motor Ollama ({MODELO}): reconectado. Modo degradado desativado.")
+        except requests.exceptions.RequestException:
+            pass
 
     @staticmethod
     def _montar_mensagens(sistema: str, pergunta: str, historico: Optional[list]) -> list:
@@ -178,7 +201,9 @@ class MotorLinguagem:
             Texto da resposta gerada, ou "" se o Ollama estiver indisponível.
         """
         if not self.disponivel:
-            return ""
+            self._tentar_reconectar()
+            if not self.disponivel:
+                return ""
 
         sistema = montar_sistema()
         if contexto_athena and contexto_athena.strip():

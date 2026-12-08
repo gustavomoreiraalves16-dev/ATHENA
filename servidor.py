@@ -1,5 +1,4 @@
 import os
-import re
 import secrets
 import tempfile
 import threading
@@ -11,85 +10,37 @@ from flask import Flask, jsonify, redirect, render_template, request, session, u
 from aprendizado import AprendizadoOnline
 from memoria import MemoriaAthena
 from motor_linguagem import MODELO
-from processador_texto import extrair_texto_pdf, extrair_texto_txt, quebrar_em_chunks, treinar_texto_longo
-from transformer import AthenaTransformer
-from tokenizador import Tokenizador
+from processador_texto import estudar_texto_longo, extrair_texto_pdf, extrair_texto_txt, quebrar_em_chunks
 
 VERSAO = "4.4"
 LEMA = "Scientia et Ratio"
 FUNDACAO = "10 de abril de 2026"
 
-ARQ_VOCAB = "data/vocabulario.json"
-ARQ_PESOS = "data/pesos.json"
 ARQ_MEMORIA = "data/memoria.json"
-ARQ_TREINO = "data/treino.json"
 PASTA_UPLOADS_TEMP = os.path.join("data", "uploads_temp")
 EXTENSOES_SUPORTADAS = {".pdf", ".txt"}
+
+# Comandos que salvam o texto como estudo (!aprender e !treinar ficam como sinônimos de !estudar)
+COMANDOS_ESTUDO = ("!estudar", "!aprender", "!treinar")
 
 load_dotenv()
 USUARIO_ACESSO = os.getenv("ATHENA_USUARIO")
 SENHA_ACESSO = os.getenv("ATHENA_SENHA")
 
 
-def iniciar_componentes() -> Tuple[Tokenizador, MemoriaAthena, AthenaTransformer, AprendizadoOnline]:
-    """Inicializa os mesmos componentes usados no modo terminal, apontando para data/."""
+def iniciar_componentes() -> Tuple[MemoriaAthena, AprendizadoOnline]:
+    """Carrega a memória (data/memoria.json) e conecta o motor de linguagem."""
     os.makedirs("data", exist_ok=True)
 
-    tokenizador = Tokenizador()
     memoria = MemoriaAthena(ARQ_MEMORIA)
-
-    tokenizador.carregar_vocab(ARQ_VOCAB)
     memoria.carregar()
-
-    rede = AthenaTransformer(max(8, tokenizador.tamanho_vocab))
-    pesos_carregados = rede.carregar_pesos(ARQ_PESOS)
-
-    aprendizado = AprendizadoOnline(
-        tokenizador=tokenizador,
-        rede=rede,
-        memoria=memoria,
-        caminho_treino=ARQ_TREINO,
-        caminho_vocab=ARQ_VOCAB,
-        caminho_pesos=ARQ_PESOS,
-    )
-    treino_carregado = aprendizado.carregar_exemplos()
-
-    # Mantém aquecimento semelhante ao modo terminal quando há treino, mas sem pesos prévios.
-    if treino_carregado and not pesos_carregados and aprendizado.exemplos:
-        for exemplo in aprendizado.exemplos[-250:]:
-            aprendizado.treinar_par(
-                exemplo["entrada"],
-                exemplo["saida"],
-                epocas=2,
-                registrar_exemplo=False,
-            )
-
-    return tokenizador, memoria, rede, aprendizado
+    aprendizado = AprendizadoOnline(memoria)
+    return memoria, aprendizado
 
 
-def salvar_tudo(tokenizador: Tokenizador, rede: AthenaTransformer, memoria: MemoriaAthena, aprendizado: AprendizadoOnline) -> None:
-    """Persiste vocabulário, pesos, memória e exemplos no mesmo formato JSON existente."""
-    tokenizador.salvar_vocab(ARQ_VOCAB)
-    rede.salvar_pesos(ARQ_PESOS)
-    memoria.salvar()
-    aprendizado.salvar_exemplos()
-
-
-def extrair_confianca_e_texto(resposta_athena: str) -> Tuple[str, float]:
-    """
-    Extrai confiança da string retornada pelo mecanismo atual.
-
-    Formato esperado: ATHENA (confiança: 87%): texto.
-    """
-    padrao = r"^ATHENA \(confiança: (\d+)%\):\s*(.*)$"
-    match = re.match(padrao, resposta_athena, flags=re.IGNORECASE | re.DOTALL)
-    if not match:
-        return resposta_athena, 0.0
-
-    percentual = int(match.group(1))
-    texto = match.group(2).strip()
-    confianca = max(0.0, min(1.0, percentual / 100.0))
-    return texto, confianca
+def descrever_trechos(total: int) -> str:
+    """Texto com singular/plural correto: "1 trecho salvo" ou "N trechos salvos"."""
+    return "1 trecho salvo" if total == 1 else f"{total} trechos salvos"
 
 
 def normalizar_bool(valor) -> bool:
@@ -107,14 +58,14 @@ app = Flask(__name__)
 # Chave randômica para sessão; pode ser fixa por variável de ambiente quando desejado.
 app.secret_key = os.getenv("ATHENA_FLASK_SECRET", secrets.token_hex(24))
 
-TOKENIZADOR, MEMORIA, REDE, APRENDIZADO = iniciar_componentes()
+MEMORIA, APRENDIZADO = iniciar_componentes()
 LOCK_MODELO = threading.Lock()
 LOCK_TREINOS = threading.Lock()
 TREINOS_ARQUIVO: Dict[str, Dict[str, Any]] = {}
 
 
 def arquivo_suportado(nome_arquivo: str) -> bool:
-    """Valida extensões aceitas para treinamento por upload."""
+    """Valida extensões aceitas para estudo por upload."""
     extensao = os.path.splitext((nome_arquivo or ""))[1].lower()
     return extensao in EXTENSOES_SUPORTADAS
 
@@ -140,32 +91,31 @@ def salvar_upload_temporario(arquivo) -> str:
 
 
 def atualizar_status_treino(id_treino: str, **campos: Any) -> None:
-    """Atualiza estado do treino em memória para consulta pela interface web."""
+    """Atualiza estado do estudo de arquivo para consulta pela interface web."""
     with LOCK_TREINOS:
         if id_treino not in TREINOS_ARQUIVO:
             return
         TREINOS_ARQUIVO[id_treino].update(campos)
 
 
-def executar_treino_arquivo(id_treino: str, caminho_temporario: str) -> None:
-    """Processa o arquivo enviado e executa o treino em segundo plano."""
+def executar_estudo_arquivo(id_treino: str, caminho_temporario: str) -> None:
+    """Extrai o texto do arquivo enviado e salva os trechos como estudos, em segundo plano."""
     try:
-        origem_treino = "pdf" if caminho_temporario.lower().endswith(".pdf") else "texto"
         atualizar_status_treino(
             id_treino,
             status="processando",
-            mensagem="Processando arquivo...",
+            mensagem="Lendo arquivo...",
             percentual=3,
         )
         texto = extrair_texto_arquivo(caminho_temporario)
         chunks_previstos = quebrar_em_chunks(texto)
         if not chunks_previstos:
-            raise ValueError("O arquivo não contém texto legível para treinamento.")
+            raise ValueError("O arquivo não contém texto legível para estudo.")
 
         atualizar_status_treino(
             id_treino,
             status="processando",
-            mensagem="Processando arquivo...",
+            mensagem="Salvando trechos nos estudos...",
             percentual=4,
             total_chunks=len(chunks_previstos),
             chunks_concluidos=0,
@@ -175,21 +125,21 @@ def executar_treino_arquivo(id_treino: str, caminho_temporario: str) -> None:
             percentual = 5 + int(((indice_atual - 1) / max(1, total_chunks)) * 90)
             atualizar_status_treino(
                 id_treino,
-                status="treinando",
-                mensagem=f"Treinando chunk {indice_atual}/{total_chunks}...",
+                status="estudando",
+                mensagem=f"Salvando trecho {indice_atual}/{total_chunks}...",
                 percentual=min(percentual, 95),
                 total_chunks=total_chunks,
                 chunks_concluidos=indice_atual - 1,
             )
 
         with LOCK_MODELO:
-            total_chunks = treinar_texto_longo(texto, APRENDIZADO, callback_progresso, origem=origem_treino)
-            salvar_tudo(TOKENIZADOR, REDE, MEMORIA, APRENDIZADO)
+            total_chunks = estudar_texto_longo(texto, MEMORIA, callback_progresso)
+            MEMORIA.salvar()
 
         atualizar_status_treino(
             id_treino,
             status="concluido",
-            mensagem=f"Treinamento concluído. {total_chunks} chunks absorvidos pela ATHENA.",
+            mensagem=f"Estudo concluído. {descrever_trechos(total_chunks)} na memória da ATHENA.",
             percentual=100,
             total_chunks=total_chunks,
             chunks_concluidos=total_chunks,
@@ -198,7 +148,7 @@ def executar_treino_arquivo(id_treino: str, caminho_temporario: str) -> None:
         atualizar_status_treino(
             id_treino,
             status="erro",
-            mensagem=f"Falha no treinamento: {erro}",
+            mensagem=f"Falha ao estudar o arquivo: {erro}",
             percentual=100,
         )
     finally:
@@ -266,54 +216,46 @@ def home() -> str:
     return render_template("index.html", modo_login=False, lema=LEMA)
 
 
-def processar_comando_aprender(conteudo: str) -> Tuple[str, float]:
-    """Processa comando !aprender [conteúdo]."""
+def processar_comando_estudar(conteudo: str) -> str:
+    """Processa !estudar [texto] (e os sinônimos !aprender e !treinar): salva o texto como estudo."""
     if not conteudo:
-        return "Use o formato !aprender [conteúdo]", 0.0
-    
-    with LOCK_MODELO:
-        loss = APRENDIZADO.aprender_conteudo(conteudo)
-        salvar_tudo(TOKENIZADOR, REDE, MEMORIA, APRENDIZADO)
-    
-    return f"Aprendizado registrado. Loss final: {loss:.6f}", 1.0
-
-
-def processar_comando_treinar(conteudo: str) -> Tuple[str, float]:
-    """Processa comando !treinar [texto longo] diretamente pela interface web."""
-    if not conteudo:
-        return "Use o formato !treinar [texto longo].", 0.0
+        return "Use o formato !estudar [texto]."
 
     with LOCK_MODELO:
-        total_chunks = treinar_texto_longo(conteudo, APRENDIZADO)
-        salvar_tudo(TOKENIZADOR, REDE, MEMORIA, APRENDIZADO)
+        total_chunks = estudar_texto_longo(conteudo, MEMORIA)
+        MEMORIA.salvar()
 
-    return f"Treinamento concluído. {total_chunks} chunks absorvidos pela ATHENA.", 1.0
+    return f"Estudo registrado: {descrever_trechos(total_chunks)} na memória."
 
 
-def processar_comando_status() -> Tuple[str, float]:
+def processar_comando_status() -> str:
     """Processa comando !status."""
     with LOCK_MODELO:
+        dados = MEMORIA.dados
         total_memorias = MEMORIA.total_memorias()
-        total_tokens = TOKENIZADOR.tamanho_vocab
-        total_pares = len(APRENDIZADO.exemplos)
-        total_params = REDE.contar_parametros()
-    
-    status_texto = (
-        f"ATHENA Status Completo\n"
+        total_estudos = len(dados.get("estudos", []))
+        conversas = dados.get("historico_conversas", [])
+        total_conversas = len(conversas)
+        feedbacks_bons = sum(1 for c in conversas if c.get("feedback") == "s")
+        feedbacks_corrigidos = sum(1 for c in conversas if c.get("feedback") == "n")
+        ollama_ok = APRENDIZADO.motor.disponivel
+
+    return (
+        f"ATHENA Status\n"
         f"• Versão: {VERSAO}\n"
         f"• Fundação: {FUNDACAO}\n"
-        f"• Total de Memórias: {total_memorias}\n"
-        f"• Total de Tokens: {total_tokens}\n"
-        f"• Parâmetros do Transformer: {total_params:,}\n"
-        f"• Total de Pares Aprendidos: {total_pares}"
+        f"• Modelo: {MODELO}\n"
+        f"• Ollama conectado: {'sim' if ollama_ok else 'não'}\n"
+        f"• Total de memórias: {total_memorias}\n"
+        f"• Estudos: {total_estudos}\n"
+        f"• Conversas registradas: {total_conversas}\n"
+        f"• Feedbacks: {feedbacks_bons} bons, {feedbacks_corrigidos} corrigidos"
     )
-    
-    return status_texto, 1.0
 
 
 @app.post("/treinar-arquivo")
 def treinar_arquivo():
-    """Recebe um arquivo .txt ou .pdf e inicia treino assíncrono com acompanhamento."""
+    """Recebe um arquivo .txt ou .pdf e salva o texto como estudo, em segundo plano."""
     arquivo = request.files.get("arquivo")
     if arquivo is None or not (arquivo.filename or "").strip():
         return jsonify({"erro": "nenhum arquivo enviado"}), 400
@@ -328,7 +270,7 @@ def treinar_arquivo():
         TREINOS_ARQUIVO[id_treino] = {
             "id_treino": id_treino,
             "status": "recebido",
-            "mensagem": "Arquivo recebido para treinamento.",
+            "mensagem": "Arquivo recebido para estudo.",
             "percentual": 1,
             "nome_arquivo": arquivo.filename,
             "total_chunks": 0,
@@ -336,7 +278,7 @@ def treinar_arquivo():
         }
 
     thread_treino = threading.Thread(
-        target=executar_treino_arquivo,
+        target=executar_estudo_arquivo,
         args=(id_treino, caminho_temporario),
         daemon=True,
     )
@@ -345,18 +287,18 @@ def treinar_arquivo():
     return jsonify({
         "id_treino": id_treino,
         "nome_arquivo": arquivo.filename,
-        "mensagem": "Arquivo enviado. Treinamento iniciado.",
+        "mensagem": "Arquivo enviado. Estudo iniciado.",
     })
 
 
 @app.get("/progresso-treinamento/<id_treino>")
 def progresso_treinamento(id_treino: str):
-    """Retorna o estado atual de um treino iniciado por upload."""
+    """Retorna o estado atual de um estudo de arquivo iniciado por upload."""
     with LOCK_TREINOS:
         estado = TREINOS_ARQUIVO.get(id_treino)
 
     if estado is None:
-        return jsonify({"erro": "treino não encontrado"}), 404
+        return jsonify({"erro": "estudo não encontrado"}), 404
 
     return jsonify(estado)
 
@@ -370,81 +312,64 @@ def mensagem():
     if not mensagem_usuario:
         return jsonify({"erro": "mensagem vazia"}), 400
 
-    # Detecta comando !aprender
-    if mensagem_usuario.startswith("!aprender"):
-        resto = mensagem_usuario[len("!aprender"):].strip()
-        resposta_texto, confianca = processar_comando_aprender(resto)
+    comando = mensagem_usuario.split(maxsplit=1)[0].lower()
+
+    # !estudar / !aprender / !treinar: salva o texto como estudo
+    if comando in COMANDOS_ESTUDO:
+        resto = mensagem_usuario[len(comando):].strip()
         return jsonify({
-            "resposta": resposta_texto,
-            "eh_comando": True
+            "resposta": processar_comando_estudar(resto),
+            "eh_comando": True,
         })
 
-    # Detecta comando !treinar
-    if mensagem_usuario.startswith("!treinar"):
-        resto = mensagem_usuario[len("!treinar"):].strip()
-        resposta_texto, confianca = processar_comando_treinar(resto)
+    if comando == "!status":
         return jsonify({
-            "resposta": resposta_texto,
-            "eh_comando": True
-        })
-    
-    # Detecta comando !status
-    if mensagem_usuario.startswith("!status"):
-        resposta_texto, confianca = processar_comando_status()
-        return jsonify({
-            "resposta": resposta_texto,
-            "eh_comando": True
+            "resposta": processar_comando_status(),
+            "eh_comando": True,
         })
 
     # Mensagem normal
     with LOCK_MODELO:
-        resposta_bruta = APRENDIZADO.gerar_resposta(mensagem_usuario)
-        resposta_texto, confianca = extrair_confianca_e_texto(resposta_bruta)
-        MEMORIA.registrar_conversa(mensagem_usuario, resposta_bruta, feedback="")
-        salvar_tudo(TOKENIZADOR, REDE, MEMORIA, APRENDIZADO)
+        resposta_texto = APRENDIZADO.gerar_resposta(mensagem_usuario)
+        MEMORIA.registrar_conversa(mensagem_usuario, resposta_texto, feedback="")
+        MEMORIA.salvar()
 
     return jsonify({
         "resposta": resposta_texto,
-        "eh_comando": False
+        "eh_comando": False,
     })
 
 
 @app.post("/feedback")
 def feedback():
-    """Aplica reforço positivo ou correção supervisionada após resposta da ATHENA."""
+    """Registra na memória o feedback do usuário: "Boa resposta" ou correção."""
     payload = request.get_json(silent=True) or {}
     mensagem_usuario = (payload.get("mensagem") or "").strip()
+    resposta_exibida = (payload.get("resposta") or "").strip()
     resposta_correta = (payload.get("correta") or "").strip()
     aprovado = normalizar_bool(payload.get("aprovado", False))
 
     if not mensagem_usuario:
         return jsonify({"erro": "mensagem é obrigatória"}), 400
 
+    if not aprovado and not resposta_correta:
+        return jsonify({"erro": "resposta correta é obrigatória quando aprovado=false"}), 400
+
     with LOCK_MODELO:
         if aprovado:
-            resposta_bruta = APRENDIZADO.gerar_resposta(mensagem_usuario)
-            APRENDIZADO.treinar_par(mensagem_usuario, resposta_bruta, epocas=3)
-            MEMORIA.registrar_conversa(mensagem_usuario, resposta_bruta, feedback="s")
-            resultado = {"status": "ok", "acao": "reforco_positivo"}
+            MEMORIA.registrar_conversa(mensagem_usuario, resposta_exibida, feedback="s")
+            resultado = {"status": "ok", "acao": "feedback_positivo"}
         else:
-            if not resposta_correta:
-                return jsonify({"erro": "resposta correta é obrigatória quando aprovado=false"}), 400
-
-            perda = APRENDIZADO.aprender_com_feedback(mensagem_usuario, resposta_correta)
             MEMORIA.registrar_conversa(
                 mensagem_usuario,
-                resposta_correta,
+                resposta_exibida,
                 feedback="n",
                 resposta_correta=resposta_correta,
             )
             MEMORIA.adicionar_padrao(f"Correção recebida via web para: {mensagem_usuario}")
-            resultado = {
-                "status": "ok",
-                "acao": "correcao_aplicada",
-                "loss": round(float(perda), 6),
-            }
+            resultado = {"status": "ok", "acao": "correcao_registrada"}
 
-        salvar_tudo(TOKENIZADOR, REDE, MEMORIA, APRENDIZADO)
+        MEMORIA.salvar()
 
     return jsonify(resultado)
 
