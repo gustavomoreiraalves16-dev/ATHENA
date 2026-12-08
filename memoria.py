@@ -13,6 +13,7 @@ class MemoriaAthena:
     Estrutura armazenada:
     - historico_conversas
     - fatos (id, conteudo, data_hora, fonte: "conversa" ou "usuario")
+    - proximo_id_fato (número inteiro: contador do próximo id de fato, nunca reaproveitado)
     - preferencias
     - padroes
     - estudos
@@ -24,12 +25,14 @@ class MemoriaAthena:
     def __init__(self, caminho_arquivo: str = "data/memoria.json") -> None:
         self.caminho_arquivo = caminho_arquivo
         self.lock = threading.RLock()
-        self.dados: Dict[str, List[Dict[str, Any]]] = {
+        # Seções são listas; "proximo_id_fato" é o único valor que não é lista.
+        self.dados: Dict[str, Any] = {
             "historico_conversas": [],
             "fatos": [],
             "preferencias": [],
             "padroes": [],
             "estudos": [],
+            "proximo_id_fato": 1,
         }
 
     def _agora(self) -> str:
@@ -53,6 +56,12 @@ class MemoriaAthena:
         base.update(payload)
         with self.lock:
             self.dados = base
+            # Arquivos antigos não têm o contador: começa logo acima do maior id existente.
+            # Um contador inválido ou abaixo do maior id existente também é corrigido.
+            contador = self.dados.get("proximo_id_fato")
+            minimo = self._maior_numero_fato() + 1
+            if not isinstance(contador, int) or isinstance(contador, bool) or contador < minimo:
+                self.dados["proximo_id_fato"] = minimo
             # Fatos de versões antigas sem id recebem um id (persistido no próximo salvar()).
             for fato in self.dados["fatos"]:
                 if not fato.get("id"):
@@ -117,20 +126,28 @@ class MemoriaAthena:
             self.registrar_conversa(usuario, athena, feedback=feedback, resposta_correta=resposta_correta)
             return False
 
-    def _proximo_id_fato(self) -> str:
-        """
-        Próximo id de fato ("f001", "f002"...), sempre acima do maior já usado.
-
-        _maior_id_fato guarda o maior número já emitido nesta execução, então um id removido
-        (ex.: substituído) não é reaproveitado. Ao reiniciar, recomeça do maior id existente.
-        """
-        maior = getattr(self, "_maior_id_fato", 0)
-        for fato in self.dados["fatos"]:
+    def _maior_numero_fato(self) -> int:
+        """Maior número entre os ids "fNNN" dos fatos existentes (0 se não houver)."""
+        maior = 0
+        for fato in self.dados.get("fatos", []):
             encontrado = re.fullmatch(r"f(\d+)", str(fato.get("id", "")))
             if encontrado:
                 maior = max(maior, int(encontrado.group(1)))
-        self._maior_id_fato = maior + 1
-        return f"f{self._maior_id_fato:03d}"
+        return maior
+
+    def _proximo_id_fato(self) -> str:
+        """
+        Próximo id de fato ("f001", "f002"...) a partir do contador gravado no memoria.json.
+
+        O contador só cresce, então um id removido (esquecido ou substituído) nunca volta,
+        nem depois de reiniciar. Por segurança, também fica acima do maior id existente.
+        """
+        contador = self.dados.get("proximo_id_fato")
+        if not isinstance(contador, int) or isinstance(contador, bool):
+            contador = 1
+        numero = max(contador, self._maior_numero_fato() + 1)
+        self.dados["proximo_id_fato"] = numero + 1
+        return f"f{numero:03d}"
 
     def adicionar_fato(self, conteudo: str, fonte: str = "usuario") -> str:
         """Salva um fato sobre o Gustavo e devolve o id gerado. fonte: "conversa" ou "usuario"."""
@@ -201,6 +218,8 @@ class MemoriaAthena:
 
         with self.lock:
             for secao, itens in self.dados.items():
+                if not isinstance(itens, list):
+                    continue
                 for item in itens:
                     texto_item = json.dumps(item, ensure_ascii=False).lower()
                     if chave in texto_item:
@@ -210,4 +229,4 @@ class MemoriaAthena:
 
     def total_memorias(self) -> int:
         with self.lock:
-            return sum(len(v) for v in self.dados.values())
+            return sum(len(v) for v in self.dados.values() if isinstance(v, list))
