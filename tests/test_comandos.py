@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from conftest import enviar
+from conftest import autenticar, enviar
 
 
 def test_status(app_logado):
@@ -69,8 +69,7 @@ def test_lembrar_memorias_esquecer(app_logado):
 def test_id_de_fato_esquecido_nunca_volta_mesmo_apos_reiniciar(criar_app):
     srv, _ = criar_app()
     c = srv.app.test_client()
-    with c.session_transaction() as s:
-        s["autenticado"] = True
+    autenticar(srv, c)
     enviar(c, "!lembrar fato um")
     enviar(c, "!lembrar fato dois")
     enviar(c, "!esquecer f002")

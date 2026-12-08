@@ -22,7 +22,7 @@ from collections import deque
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 
-from memoria import MemoriaAthena
+from memoria import MemoriaAthena, normalizar_fato
 from motor_linguagem import MotorLinguagem
 
 # Quantas trocas anteriores da conversa ficam guardadas para dar contexto ao modelo
@@ -50,11 +50,6 @@ STOPWORDS = {
     "sobre", "entre", "ser", "ter", "foi", "são", "era", "sua", "seu", "suas", "seus",
     "este", "esta", "esse", "essa", "isto", "isso", "aquele", "aquela", "também", "já",
 }
-
-
-def _normalizar_comparacao(texto: str) -> str:
-    """Minúsculas e espaços simples, para detectar fatos repetidos."""
-    return " ".join(str(texto or "").lower().split()).rstrip(".")
 
 
 def tokenizar(texto: str) -> List[str]:
@@ -238,15 +233,20 @@ class AprendizadoOnline:
 
         Validação: texto não vazio e com até MAX_TAMANHO_FATO caracteres; "substitui" com id
         inexistente vira null; fato igual a um já guardado (ou repetido na mesma resposta) é descartado.
+        Fatos ensinados pelo Gustavo (!lembrar, fonte "usuario") nunca são apagados pela extração.
+        Fato esquecido (!esquecer) enquanto o modelo trabalhava não volta.
         """
+        geracao_inicial = self.memoria.geracao_remocoes
         existentes = self.memoria.fatos_recentes(MAX_FATOS_CONTEXTO)
         sugeridos = self.motor.extrair_fatos(pergunta, resposta, existentes)
         if not sugeridos:
             return 0
 
         with self.memoria.lock:
-            ids_existentes = {str(f.get("id", "")).lower() for f in self.memoria.dados["fatos"]}
-            textos_existentes = {_normalizar_comparacao(f.get("conteudo", "")) for f in self.memoria.dados["fatos"]}
+            atuais = self.memoria.fatos_recentes(len(self.memoria.dados["fatos"]))
+            fonte_por_id = {str(f.get("id", "")).lower(): f.get("fonte") for f in atuais}
+            textos_existentes = {normalizar_fato(f.get("conteudo", "")) for f in atuais}
+            esquecidos = self.memoria.removidos_desde(geracao_inicial)
 
             salvos = 0
             for item in sugeridos:
@@ -255,14 +255,16 @@ class AprendizadoOnline:
                 texto = " ".join(str(item.get("fato") or "").split())
                 if not texto or len(texto) > MAX_TAMANHO_FATO:
                     continue
-                chave = _normalizar_comparacao(texto)
-                if chave in textos_existentes:
+                chave = normalizar_fato(texto)
+                if chave in textos_existentes or chave in esquecidos:
                     continue
 
                 substitui: Optional[str] = item.get("substitui")
-                if isinstance(substitui, str) and substitui.strip().lower() in ids_existentes:
-                    self.memoria.remover_fato(substitui)
-                    ids_existentes.discard(substitui.strip().lower())
+                alvo = substitui.strip().lower() if isinstance(substitui, str) else ""
+                # Só substitui fatos aprendidos em conversa; os do !lembrar ficam.
+                if alvo in fonte_por_id and fonte_por_id[alvo] != "usuario":
+                    self.memoria.remover_fato(alvo)
+                    fonte_por_id.pop(alvo, None)
 
                 self.memoria.adicionar_fato(texto, fonte="conversa")
                 textos_existentes.add(chave)

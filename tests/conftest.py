@@ -83,6 +83,8 @@ class OllamaFalso:
         if json.get("format") == "json":
             self.chamadas_extracao.append(json)
             item = self.respostas_extracao.pop(0) if self.respostas_extracao else '{"fatos": []}'
+            if callable(item):          # permite simular algo acontecendo durante a chamada
+                item = item()
             if isinstance(item, Exception):
                 raise item
             return RespostaFalsa(item)
@@ -136,7 +138,7 @@ def criar_app(tmp_path, monkeypatch, arquivos_pessoais):
             "ATHENA_USUARIO": USUARIO,
             "ATHENA_SENHA": SENHA,
             "ATHENA_SENHA_HASH": "",
-            "ATHENA_FLASK_SECRET": "segredo-so-para-testes",
+            "ATHENA_FLASK_SECRET": "segredo-so-para-testes-0123456789abcdef",
             "ATHENA_HOST": "",
         }
         variaveis.update(env or {})
@@ -166,9 +168,15 @@ def app_logado(criar_app):
     """Servidor padrão + cliente já autenticado."""
     srv, ollama = criar_app()
     cliente = srv.app.test_client()
+    autenticar(srv, cliente)
+    return srv, ollama, cliente
+
+
+def autenticar(srv, cliente) -> None:
+    """Marca a sessão do cliente como logada (com a versão das credenciais atuais)."""
     with cliente.session_transaction() as sessao:
         sessao["autenticado"] = True
-    return srv, ollama, cliente
+        sessao["versao_credenciais"] = srv.VERSAO_CREDENCIAIS
 
 
 def enviar(cliente, texto: str) -> dict:

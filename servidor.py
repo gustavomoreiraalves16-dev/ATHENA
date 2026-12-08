@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import math
 import os
@@ -8,7 +9,7 @@ import time
 from datetime import timedelta
 from typing import Any, Dict, Tuple
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash
 
@@ -35,6 +36,8 @@ DURACAO_SESSAO = timedelta(days=7)       # sessão permanente: continua logado p
 MAX_TAMANHO_REQUISICAO = 20 * 1024 * 1024  # 20 MB (uploads de PDF/TXT e qualquer requisição)
 MAX_TAMANHO_MENSAGEM = 32000             # caracteres (textarea tem 30000 + prefixo "!estudar ")
 MAX_ESTUDOS_ARQUIVO_GUARDADOS = 50       # estados de upload mantidos para consulta de progresso
+MAX_TRECHOS_POR_ARQUIVO = 2000           # ~200 mil palavras por arquivo estudado de uma vez
+JANELA_ESQUECER_FALHAS = 15 * 60         # erros de login mais antigos que isso deixam de contar
 PORTA = 5000
 
 load_dotenv()
@@ -52,10 +55,21 @@ def hash_tem_formato_valido(valor: str) -> bool:
     return len(partes) == 3 and partes[0].split(":")[0] in {"scrypt", "pbkdf2"} and all(partes)
 
 
+def hash_utilizavel(valor: str) -> bool:
+    """Formato certo E o werkzeug consegue usar (parâmetros válidos, algoritmo existente)."""
+    if not hash_tem_formato_valido(valor):
+        return False
+    try:
+        check_password_hash(valor, "teste-de-formato-do-hash")
+        return True
+    except Exception:  # noqa: BLE001 - qualquer erro aqui significa hash inutilizável
+        return False
+
+
 # Hash mal colado no .env não pode trancar o Gustavo fora: avisa e volta para ATHENA_SENHA.
-USAR_HASH = bool(SENHA_HASH) and hash_tem_formato_valido(SENHA_HASH)
+USAR_HASH = bool(SENHA_HASH) and hash_utilizavel(SENHA_HASH)
 if SENHA_HASH and not USAR_HASH:
-    print("[ATHENA] Aviso: ATHENA_SENHA_HASH no .env está em formato inválido; usando ATHENA_SENHA.")
+    print("[ATHENA] Aviso: ATHENA_SENHA_HASH no .env está inválido ou incompleto; usando ATHENA_SENHA.")
 
 
 def iniciar_componentes() -> Tuple[MemoriaAthena, AprendizadoOnline]:
@@ -73,6 +87,12 @@ def descrever_trechos(total: int) -> str:
     return "1 trecho salvo" if total == 1 else f"{total} trechos salvos"
 
 
+def texto_do_json(payload: dict, chave: str) -> str:
+    """Campo de texto do JSON recebido; qualquer outro tipo vira "" (nunca erro 500)."""
+    valor = payload.get(chave)
+    return valor.strip() if isinstance(valor, str) else ""
+
+
 def normalizar_bool(valor) -> bool:
     """Normaliza diferentes representações de booleano vindas do JSON."""
     if isinstance(valor, bool):
@@ -84,11 +104,25 @@ def normalizar_bool(valor) -> bool:
     return False
 
 
+def escolher_chave_sessao() -> str:
+    """
+    Chave que assina o cookie de sessão. Fixa pelo .env (ATHENA_FLASK_SECRET) para a sessão
+    sobreviver a reinícios. A chave do .env.example ou uma chave curta permitiriam forjar o
+    cookie: nesse caso usa uma chave aleatória (as sessões só não sobrevivem a reinícios).
+    """
+    chave = os.getenv("ATHENA_FLASK_SECRET") or ""
+    exemplo = dotenv_values(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env.example"))
+    if not chave:
+        print("[ATHENA] Aviso: ATHENA_FLASK_SECRET ausente no .env; as sessões não sobrevivem a reinícios.")
+    elif chave == (exemplo.get("ATHENA_FLASK_SECRET") or "") or len(chave) < 32:
+        print("[ATHENA] Aviso: ATHENA_FLASK_SECRET é a do exemplo ou tem menos de 32 caracteres; "
+              "usando uma chave aleatória. Troque no .env por um valor longo e aleatório.")
+        chave = ""
+    return chave or secrets.token_hex(32)
+
+
 app = Flask(__name__)
-# Chave da sessão: fixa pelo .env (ATHENA_FLASK_SECRET) para a sessão sobreviver a reinícios.
-app.secret_key = os.getenv("ATHENA_FLASK_SECRET") or secrets.token_hex(24)
-if not os.getenv("ATHENA_FLASK_SECRET"):
-    print("[ATHENA] Aviso: ATHENA_FLASK_SECRET ausente no .env; as sessões não sobrevivem a reinícios.")
+app.secret_key = escolher_chave_sessao()
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
@@ -101,18 +135,30 @@ LOCK_MODELO = threading.Lock()
 LOCK_TREINOS = threading.Lock()
 TREINOS_ARQUIVO: Dict[str, Dict[str, Any]] = {}
 
-# Controle de tentativas de login em memória, por IP: {ip: {"falhas": n, "bloqueado_ate": t}}
+# Controle de tentativas de login em memória, por IP: {ip: {"falhas", "bloqueado_ate", "ultima"}}
 LOCK_LOGIN = threading.Lock()
 TENTATIVAS_LOGIN: Dict[str, Dict[str, float]] = {}
+
+# Impressão das credenciais atuais, assinada com a chave da sessão (não revela a senha).
+# Vai no cookie no login; se a senha, o hash ou o usuário mudarem, as sessões antigas caem.
+VERSAO_CREDENCIAIS = hmac.new(
+    app.secret_key.encode("utf-8"),
+    f"{USUARIO_ACESSO}|{SENHA_HASH if USAR_HASH else SENHA_ACESSO}".encode("utf-8"),
+    hashlib.sha256,
+).hexdigest()[:32]
 
 
 def verificar_credenciais(usuario: str, senha: str) -> bool:
     """Confere usuário e senha (hash se configurado; senão ATHENA_SENHA), em tempo constante."""
     if not USUARIO_ACESSO:
         return False
-    usuario_ok = hmac.compare_digest(usuario.encode("utf-8"), USUARIO_ACESSO.encode("utf-8"))
+    # Usuário não diferencia maiúsculas (teclado do celular costuma capitalizar).
+    usuario_ok = hmac.compare_digest(usuario.casefold().encode("utf-8"), USUARIO_ACESSO.casefold().encode("utf-8"))
     if USAR_HASH:
-        senha_ok = check_password_hash(SENHA_HASH, senha)
+        try:
+            senha_ok = check_password_hash(SENHA_HASH, senha)
+        except Exception:  # noqa: BLE001 - hash inutilizável conta como senha errada, nunca erro 500
+            senha_ok = False
     elif SENHA_ACESSO:
         senha_ok = hmac.compare_digest(senha.encode("utf-8"), SENHA_ACESSO.encode("utf-8"))
     else:
@@ -120,37 +166,56 @@ def verificar_credenciais(usuario: str, senha: str) -> bool:
     return usuario_ok and senha_ok
 
 
-def segundos_de_bloqueio(ip: str) -> int:
-    """Quantos segundos faltam para o IP poder tentar de novo (0 = liberado)."""
-    agora = time.monotonic()
-    with LOCK_LOGIN:
-        estado = TENTATIVAS_LOGIN.get(ip)
-        if not estado:
-            return 0
-        restante = estado.get("bloqueado_ate", 0) - agora
-        if restante > 0:
-            return math.ceil(restante)
-        if estado.get("bloqueado_ate"):
-            # Bloqueio venceu: recomeça a contagem do zero.
-            TENTATIVAS_LOGIN.pop(ip, None)
-        return 0
+def ip_do_cliente() -> str:
+    """
+    IP usado no controle de tentativas.
+
+    Pelo ngrok (ou outro túnel local), toda requisição chega de 127.0.0.1; nesse caso usa o
+    último IP do X-Forwarded-For (o que o túnel acrescentou), para um atacante remoto não
+    bloquear o acesso de todo mundo, inclusive do próprio PC. O cabeçalho só é considerado
+    quando a conexão vem da própria máquina: de fora da máquina, ele é ignorado.
+    """
+    ip = request.remote_addr or "desconhecido"
+    if ip in {"127.0.0.1", "::1"}:
+        encaminhado = request.headers.get("X-Forwarded-For", "")
+        ultimo = encaminhado.split(",")[-1].strip() if encaminhado else ""
+        if ultimo:
+            return f"tunel:{ultimo}"
+    return ip
 
 
-def registrar_falha_login(ip: str) -> int:
-    """Conta uma tentativa errada. Retorna quantas tentativas restam antes do bloqueio (0 = bloqueou)."""
-    agora = time.monotonic()
-    with LOCK_LOGIN:
-        # Limpa IPs com bloqueio vencido para o dicionário não crescer sem limite.
-        for chave in [k for k, v in TENTATIVAS_LOGIN.items() if 0 < v.get("bloqueado_ate", 0) <= agora]:
+def _limpar_tentativas_antigas(agora: float) -> None:
+    """Remove bloqueios vencidos e erros sem nova tentativa há JANELA_ESQUECER_FALHAS (chamar com o lock)."""
+    for chave in list(TENTATIVAS_LOGIN):
+        estado = TENTATIVAS_LOGIN[chave]
+        bloqueio_vencido = 0 < estado["bloqueado_ate"] <= agora
+        erros_antigos = not estado["bloqueado_ate"] and agora - estado["ultima"] > JANELA_ESQUECER_FALHAS
+        if bloqueio_vencido or erros_antigos:
             del TENTATIVAS_LOGIN[chave]
-        estado = TENTATIVAS_LOGIN.setdefault(ip, {"falhas": 0, "bloqueado_ate": 0})
+
+
+def reservar_tentativa_login(ip: str) -> Tuple[int, int]:
+    """
+    Reserva uma tentativa ANTES de conferir a senha, tudo dentro do mesmo lock.
+
+    Assim requisições em paralelo não furam o limite: a 6ª tentativa já encontra o bloqueio,
+    mesmo que as anteriores ainda estejam conferindo a senha. Num acerto, limpar_falhas_login
+    desfaz a contagem.
+    Retorna (segundos de bloqueio, tentativas restantes depois desta).
+    """
+    agora = time.monotonic()
+    with LOCK_LOGIN:
+        _limpar_tentativas_antigas(agora)
+        estado = TENTATIVAS_LOGIN.get(ip)
+        if estado and estado["bloqueado_ate"] > agora:
+            return math.ceil(estado["bloqueado_ate"] - agora), 0
+        if estado is None:
+            estado = TENTATIVAS_LOGIN[ip] = {"falhas": 0, "bloqueado_ate": 0, "ultima": agora}
         estado["falhas"] += 1
+        estado["ultima"] = agora
         if estado["falhas"] >= MAX_TENTATIVAS_LOGIN:
             estado["bloqueado_ate"] = agora + TEMPO_BLOQUEIO_LOGIN
-            print(f"[ATHENA] Login bloqueado por {TEMPO_BLOQUEIO_LOGIN // 60} min para {ip} "
-                  f"após {MAX_TENTATIVAS_LOGIN} tentativas erradas.")
-            return 0
-        return MAX_TENTATIVAS_LOGIN - int(estado["falhas"])
+        return 0, max(0, MAX_TENTATIVAS_LOGIN - int(estado["falhas"]))
 
 
 def limpar_falhas_login(ip: str) -> None:
@@ -211,6 +276,11 @@ def executar_estudo_arquivo(id_treino: str, caminho_temporario: str) -> None:
         chunks_previstos = quebrar_em_chunks(texto)
         if not chunks_previstos:
             raise ValueError("O arquivo não contém texto legível para estudo.")
+        if len(chunks_previstos) > MAX_TRECHOS_POR_ARQUIVO:
+            raise ValueError(
+                f"O arquivo é grande demais para estudar de uma vez ({len(chunks_previstos)} trechos; "
+                f"o máximo é {MAX_TRECHOS_POR_ARQUIVO}). Divida o arquivo em partes."
+            )
 
         atualizar_status_treino(
             id_treino,
@@ -244,11 +314,17 @@ def executar_estudo_arquivo(id_treino: str, caminho_temporario: str) -> None:
             total_chunks=total_chunks,
             chunks_concluidos=total_chunks,
         )
-    except Exception as erro:
+    except ValueError as erro:
+        # Mensagens escritas por nós (arquivo vazio, grande demais): podem ir para a tela.
+        atualizar_status_treino(id_treino, status="erro", mensagem=f"Falha ao estudar o arquivo: {erro}",
+                                percentual=100)
+    except Exception as erro:  # noqa: BLE001
+        # Detalhes técnicos (caminhos, erros do pypdf) só no terminal.
+        print(f"[ATHENA] Falha ao estudar arquivo enviado: {erro.__class__.__name__}: {erro}")
         atualizar_status_treino(
             id_treino,
             status="erro",
-            mensagem=f"Falha ao estudar o arquivo: {erro}",
+            mensagem="Falha ao estudar o arquivo: não consegui ler o conteúdo (PDF protegido ou corrompido?).",
             percentual=100,
         )
     finally:
@@ -264,8 +340,11 @@ def proteger_rotas() -> None:
         return
 
     autenticado = session.get("autenticado", False)
-    if autenticado:
+    if autenticado and hmac.compare_digest(str(session.get("versao_credenciais", "")), VERSAO_CREDENCIAIS):
         return
+    if autenticado:
+        # Sessão de antes de uma troca de senha/hash: não vale mais.
+        session.clear()
 
     if (
         request.path.startswith("/mensagem")
@@ -304,9 +383,9 @@ def login() -> str:
 @app.post("/login")
 def login_post():
     """Valida usuário/senha e cria sessão autenticada."""
-    ip = request.remote_addr or "desconhecido"
+    ip = ip_do_cliente()
 
-    bloqueio = segundos_de_bloqueio(ip)
+    bloqueio, restantes = reservar_tentativa_login(ip)
     if bloqueio:
         return render_template(
             "index.html", modo_login=True, lema=LEMA, erro_login=mensagem_bloqueio(bloqueio)
@@ -321,10 +400,12 @@ def login_post():
         session.clear()
         session.permanent = True
         session["autenticado"] = True
+        session["versao_credenciais"] = VERSAO_CREDENCIAIS
         return redirect(url_for("home"))
 
-    restantes = registrar_falha_login(ip)
     if restantes == 0:
+        print(f"[ATHENA] Login bloqueado por {TEMPO_BLOQUEIO_LOGIN // 60} min para {ip} "
+              f"após {MAX_TENTATIVAS_LOGIN} tentativas erradas.")
         return render_template(
             "index.html", modo_login=True, lema=LEMA, erro_login=mensagem_bloqueio(TEMPO_BLOQUEIO_LOGIN)
         ), 429
@@ -491,8 +572,10 @@ def progresso_treinamento(id_treino: str):
 @app.post("/mensagem")
 def mensagem():
     """Recebe mensagem do usuário e devolve a resposta da ATHENA."""
-    payload: Dict[str, str] = request.get_json(silent=True) or {}
-    mensagem_usuario = (payload.get("mensagem") or "").strip()
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        payload = {}
+    mensagem_usuario = texto_do_json(payload, "mensagem")
 
     if not mensagem_usuario:
         return jsonify({"erro": "mensagem vazia"}), 400
@@ -539,10 +622,12 @@ def mensagem():
 @app.post("/feedback")
 def feedback():
     """Registra na memória o feedback do usuário: "Boa resposta" ou correção."""
-    payload = request.get_json(silent=True) or {}
-    mensagem_usuario = (payload.get("mensagem") or "").strip()
-    resposta_exibida = (payload.get("resposta") or "").strip()
-    resposta_correta = (payload.get("correta") or "").strip()
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        payload = {}
+    mensagem_usuario = texto_do_json(payload, "mensagem")
+    resposta_exibida = texto_do_json(payload, "resposta")
+    resposta_correta = texto_do_json(payload, "correta")
     aprovado = normalizar_bool(payload.get("aprovado", False))
 
     if not mensagem_usuario:

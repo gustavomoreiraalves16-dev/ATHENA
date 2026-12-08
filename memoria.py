@@ -3,7 +3,12 @@ import os
 import re
 import threading
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+
+def normalizar_fato(texto: str) -> str:
+    """Minúsculas e espaços simples, sem ponto final: para comparar fatos repetidos."""
+    return " ".join(str(texto or "").lower().split()).rstrip(".")
 
 
 class MemoriaAthena:
@@ -25,6 +30,10 @@ class MemoriaAthena:
     def __init__(self, caminho_arquivo: str = "data/memoria.json") -> None:
         self.caminho_arquivo = caminho_arquivo
         self.lock = threading.RLock()
+        # Remoções de fatos nesta execução: (geração, conteúdo normalizado). Permite à extração
+        # em andamento saber que um fato foi esquecido enquanto ela esperava o modelo.
+        self.geracao_remocoes = 0
+        self._remocoes: List[Tuple[int, str]] = []
         # Seções são listas; "proximo_id_fato" é o único valor que não é lista.
         self.dados: Dict[str, Any] = {
             "historico_conversas": [],
@@ -42,8 +51,17 @@ class MemoriaAthena:
         if not os.path.exists(self.caminho_arquivo):
             return False
 
-        with open(self.caminho_arquivo, "r", encoding="utf-8") as f:
-            payload = json.load(f)
+        try:
+            with open(self.caminho_arquivo, "r", encoding="utf-8") as f:
+                payload = json.load(f)
+        except (json.JSONDecodeError, UnicodeDecodeError) as erro:
+            # Não sobe com memória vazia por cima do arquivo do Gustavo: para com instrução clara.
+            raise RuntimeError(
+                f"{self.caminho_arquivo} está corrompido ({erro}). Nada foi alterado. "
+                "Restaure uma cópia de data/arquivo/ (ou o .tmp ao lado, se existir) e suba de novo."
+            ) from erro
+        if not isinstance(payload, dict):
+            raise RuntimeError(f"{self.caminho_arquivo} não tem o formato esperado (objeto JSON). Nada foi alterado.")
 
         # Mantemos compatibilidade com versões antigas, preenchendo campos faltantes.
         base = {
@@ -64,7 +82,7 @@ class MemoriaAthena:
                 self.dados["proximo_id_fato"] = minimo
             # Fatos de versões antigas sem id recebem um id (persistido no próximo salvar()).
             for fato in self.dados["fatos"]:
-                if not fato.get("id"):
+                if isinstance(fato, dict) and not fato.get("id"):
                     fato["id"] = self._proximo_id_fato()
         return True
 
@@ -130,6 +148,8 @@ class MemoriaAthena:
         """Maior número entre os ids "fNNN" dos fatos existentes (0 se não houver)."""
         maior = 0
         for fato in self.dados.get("fatos", []):
+            if not isinstance(fato, dict):
+                continue
             encontrado = re.fullmatch(r"f(\d+)", str(fato.get("id", "")))
             if encontrado:
                 maior = max(maior, int(encontrado.group(1)))
@@ -169,16 +189,24 @@ class MemoriaAthena:
         with self.lock:
             fatos = self.dados["fatos"]
             for indice, fato in enumerate(fatos):
-                if str(fato.get("id", "")).lower() == alvo:
+                if isinstance(fato, dict) and str(fato.get("id", "")).lower() == alvo:
                     del fatos[indice]
+                    self.geracao_remocoes += 1
+                    self._remocoes.append((self.geracao_remocoes, normalizar_fato(fato.get("conteudo", ""))))
+                    del self._remocoes[:-500]
                     return True
             return False
+
+    def removidos_desde(self, geracao: int) -> Set[str]:
+        """Conteúdos (normalizados) de fatos removidos depois da geração informada."""
+        with self.lock:
+            return {conteudo for g, conteudo in self._remocoes if g > geracao}
 
     def fatos_recentes(self, limite: int) -> List[Dict[str, Any]]:
         """Cópia dos `limite` fatos mais recentes (do mais antigo ao mais novo)."""
         with self.lock:
             fatos = self.dados["fatos"][-limite:] if limite > 0 else []
-            return [dict(fato) for fato in fatos]
+            return [dict(fato) for fato in fatos if isinstance(fato, dict)]
 
     def total_fatos(self) -> int:
         with self.lock:
