@@ -24,3 +24,6 @@ Thumbs.db
 .tmp_cookies.txt
 ATHENA PRINT*.png
 *_backup*.py
+
+# Testes
+.pytest_cache/

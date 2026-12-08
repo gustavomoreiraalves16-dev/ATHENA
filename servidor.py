@@ -1,4 +1,5 @@
 import hmac
+import math
 import os
 import secrets
 import tempfile
@@ -128,7 +129,7 @@ def segundos_de_bloqueio(ip: str) -> int:
             return 0
         restante = estado.get("bloqueado_ate", 0) - agora
         if restante > 0:
-            return int(restante) + 1
+            return math.ceil(restante)
         if estado.get("bloqueado_ate"):
             # Bloqueio venceu: recomeça a contagem do zero.
             TENTATIVAS_LOGIN.pop(ip, None)
