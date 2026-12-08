@@ -206,3 +206,12 @@ No PowerShell, na pasta `C:\Projetos\ATHENA` (um comando por vez):
    ```
 
 9. **Derrubar o servidor:** Ctrl+C no terminal (ou `parar.bat`).
+
+---
+
+## Ajustes antes do merge (pedidos depois do relatório)
+1. **Desejo não é fato:** o prompt da extração ganhou a regra e o exemplo da família. Com o Ollama real (sem gravar memória), 12/12 em 2 rodadas: "Gustavo sonha em ter esposa, filhos, netos e bisnetos.", "Gustavo sonha em morar em Portugal um dia.", "Gustavo tem medo de não conseguir terminar a faculdade a tempo.", "Gustavo planeja fazer um mestrado...", fato real ("Gustavo montou um novo PC.") e pergunta geral (nada guardado).
+2. `!memoria` e `!memória` funcionam como `!memorias`.
+3. `iniciar.bat` sem ngrok (trecho comentado, só ligar com autenticação); `parar.bat` e README ajustados.
+
+Testes: **85 passando** (79 + 6 novos).

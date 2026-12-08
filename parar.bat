@@ -8,15 +8,15 @@ REM Fallback robusto: encerra qualquer python.exe cujo CommandLine contenha serv
 REM Evita dependência de WMIC (obsoleto em versões recentes do Windows).
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$procs = Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'python.exe' -and $_.CommandLine -match 'servidor.py' }; foreach ($p in $procs) { Stop-Process -Id $p.ProcessId -Force }" >nul 2>&1
 
-REM Encerra ngrok pelo título e pelo nome do executável como fallback.
+REM ngrok: o iniciar.bat não abre mais (desligado por segurança). Se ele tiver sido
+REM ligado pelo trecho comentado do iniciar.bat, a janela é encerrada pelo título.
 taskkill /fi "WINDOWTITLE eq ATHENA - ngrok" /t /f >nul 2>&1
-taskkill /im ngrok.exe /t /f >nul 2>&1
 
 REM Mensagem final para confirmar o encerramento.
 echo =========================================
 echo       ATHENA ENCERRADA COM SUCESSO
 echo =========================================
-echo   Servidor e ngrok foram finalizados.
+echo   Servidor finalizado.
 echo =========================================
 echo.
 pause

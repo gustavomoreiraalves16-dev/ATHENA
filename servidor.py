@@ -598,6 +598,8 @@ def mensagem():
         "!status": lambda: processar_comando_status(),
         "!memorias": lambda: processar_comando_memorias(),
         "!memórias": lambda: processar_comando_memorias(),
+        "!memoria": lambda: processar_comando_memorias(),
+        "!memória": lambda: processar_comando_memorias(),
         "!esquecer": lambda: processar_comando_esquecer(resto),
         "!lembrar": lambda: processar_comando_lembrar(resto),
     }

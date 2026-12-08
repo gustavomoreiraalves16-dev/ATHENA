@@ -83,6 +83,17 @@ REGRA DURA (mais importante):
 - Exemplo do que NÃO guardar: a ATHENA diz "você é muito determinado" e isso vira "Gustavo é determinado". ERRADO.
 - Se a ATHENA sugeriu, supôs ou elogiou algo e o Gustavo não confirmou na mensagem dele, NÃO guarde.
 
+DESEJO NÃO É FATO (segunda regra mais importante):
+- Separe o que É ou JÁ ACONTECEU do que o Gustavo QUER, PLANEJA, SONHA ou TEME.
+- Desejos, planos, sonhos e medos podem ser guardados, mas SEMPRE escritos como tal:
+  "Gustavo sonha em...", "Gustavo quer...", "Gustavo planeja...", "Gustavo tem medo de...".
+- Pistas de desejo/plano: "quero", "queria", "gostaria", "sonho", "um dia", "no futuro", "pretendo",
+  "vou", "planejo", "meu objetivo/minha meta é", "tenho medo de", "espero".
+- Exemplo: o Gustavo diz "no futuro quero ter esposa, filhos, netos e bisnetos".
+  CERTO: "Gustavo sonha em ter esposa, filhos, netos e bisnetos."
+  ERRADO: "Gustavo tem uma família que inclui esposa, filhos, netos e bisnetos." (virou fato o que é desejo)
+- Na dúvida entre desejo e fato, escreva como desejo.
+
 O que guardar (só se estiver na mensagem do Gustavo):
 - conquistas, decisões, mudanças de vida, projetos, pessoas importantes, preferências,
   preocupações que se repetem, planos.
@@ -95,7 +106,8 @@ O que NÃO guardar:
 
 Como escrever cada fato:
 - em português, em terceira pessoa, curto (uma frase), começando por "Gustavo" quando fizer sentido;
-- sem inventar detalhes que ele não disse.
+- sem inventar detalhes que ele não disse;
+- mantendo o tempo e o modo do que ele disse: desejo continua desejo, plano continua plano.
 
 Atualização: se um fato novo ATUALIZA ou CONTRADIZ um fato guardado (ex.: mudou de estágio),
 coloque em "substitui" o id do fato antigo (ex.: "f003"). Caso contrário, "substitui": null.

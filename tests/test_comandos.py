@@ -101,3 +101,10 @@ def test_upload_txt_vira_estudo(app_logado):
         time.sleep(0.05)
     assert estado["status"] == "concluido", estado
     assert "rolamentos" in srv.MEMORIA.dados["estudos"][-1]["conteudo"]
+
+
+@pytest.mark.parametrize("comando", ["!memorias", "!memórias", "!memoria", "!memória", "!MEMORIA"])
+def test_sinonimos_de_memorias(app_logado, comando):
+    _, _, c = app_logado
+    enviar(c, "!lembrar Gustavo gosta de café.")
+    assert "Gustavo gosta de café." in enviar(c, comando)["resposta"]

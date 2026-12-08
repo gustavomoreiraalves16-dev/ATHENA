@@ -154,3 +154,22 @@ def test_memoria_grava_de_forma_atomica_e_valida(app_logado):
     with open(caminho, encoding="utf-8") as arquivo:
         dados = json.load(arquivo)
     assert dados["fatos"][0]["conteudo"] == "Gustavo mora em Vitória." and dados["proximo_id_fato"] == 2
+
+
+def test_desejo_nao_vira_fato(app_logado):
+    """
+    "No futuro quero ter esposa, filhos..." não pode virar "Gustavo tem uma família...".
+    O prompt traz a regra e o exemplo; quando o modelo escreve como desejo, é isso que fica salvo.
+    """
+    srv, ollama, c = app_logado
+    ollama.respostas_extracao.append(
+        '{"fatos": [{"fato": "Gustavo sonha em ter esposa, filhos, netos e bisnetos.", "substitui": null}]}')
+    enviar(c, "No futuro eu quero ter esposa, filhos, netos e bisnetos.")
+    esperar_extracao(srv)
+
+    instrucoes = ollama.chamadas_extracao[-1]["messages"][0]["content"]
+    assert "DESEJO NÃO É FATO" in instrucoes
+    assert "QUER, PLANEJA, SONHA ou TEME" in instrucoes
+    assert 'CERTO: "Gustavo sonha em ter esposa, filhos, netos e bisnetos."' in instrucoes
+    assert 'ERRADO: "Gustavo tem uma família que inclui esposa, filhos, netos e bisnetos."' in instrucoes
+    assert [f["conteudo"] for f in fatos(srv)] == ["Gustavo sonha em ter esposa, filhos, netos e bisnetos."]

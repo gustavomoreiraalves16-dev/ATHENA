@@ -44,7 +44,7 @@ Não apenas para existir, mas para evoluir.
 - 👍 Feedback "Boa resposta" e "Corrigir" registrado na memória
 - 🌐 Interface web com markdown nas respostas e indicador de "pensando"
 - 🔌 Modo degradado: se o Ollama cair, a ATHENA avisa e tenta reconectar sozinha (a cada 30 s no máximo)
-- 📱 Acesso pelo iPhone via navegador (ngrok)
+- 📱 Acesso pelo celular: na rede de casa (`ATHENA_HOST=0.0.0.0`); acesso externo (ngrok) só com autenticação configurada
 - 🧩 Memória de longo prazo: aprende sozinha fatos duradouros sobre o Gustavo (`!memorias`, `!esquecer`, `!lembrar`)
 - 🔒 Segurança: senha com hash opcional, bloqueio após 5 erros, sessão de 7 dias, escuta só em 127.0.0.1 por padrão
 
@@ -57,7 +57,7 @@ Não apenas para existir, mas para evoluir.
 - pypdf — extração de texto de PDF
 - requests — comunicação com o Ollama
 - python-dotenv — credenciais e configuração
-- ngrok — acesso externo
+- ngrok — acesso externo (opcional, desligado por padrão)
 
 ## 5. Arquitetura
 
@@ -97,8 +97,8 @@ ATHENA/
 ├── gerar_hash_senha.py  # Gera a linha ATHENA_SENHA_HASH=... para o .env (não grava nada)
 ├── templates/
 │   └── index.html       # Interface web completa (chat, login, upload, progresso)
-├── iniciar.bat          # Inicia servidor Flask + ngrok em janelas separadas
-├── parar.bat            # Encerra servidor e ngrok
+├── iniciar.bat          # Confere a .venv e sobe o servidor (ngrok desligado de propósito)
+├── parar.bat            # Encerra o servidor (e o ngrok, se estiver aberto)
 ├── requirements.txt     # Dependências
 ├── requirements-dev.txt # Dependências de desenvolvimento (pytest)
 ├── tests/               # Testes automáticos (pytest; nunca tocam no data/ real nem no Ollama)
@@ -130,14 +130,14 @@ copy .env.example .env
 # Rodar a interface web
 .venv\Scripts\python.exe servidor.py
 
-# Em outro terminal (para acesso externo):
-ngrok http 5000
+# Acesso externo (ngrok): NÃO está ligado. Só ligue com autenticação no próprio ngrok,
+# por exemplo: ngrok http 5000 --oauth=google --oauth-allow-email=<seu e-mail>
 ```
 
 Ou use os scripts prontos:
 
 ```bat
-iniciar.bat   # abre servidor + ngrok automaticamente
+iniciar.bat   # confere a .venv e sobe o servidor
 parar.bat     # encerra tudo
 ```
 
