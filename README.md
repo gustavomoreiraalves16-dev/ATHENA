@@ -45,7 +45,8 @@ Não apenas para existir, mas para evoluir.
 - 🌐 Interface web com markdown nas respostas e indicador de "pensando"
 - 🔌 Modo degradado: se o Ollama cair, a ATHENA avisa e tenta reconectar sozinha (a cada 30 s no máximo)
 - 📱 Acesso pelo iPhone via navegador (ngrok)
-- 🔒 Proteção por senha com sessão Flask
+- 🧩 Memória de longo prazo: aprende sozinha fatos duradouros sobre o Gustavo (`!memorias`, `!esquecer`, `!lembrar`)
+- 🔒 Segurança: senha com hash opcional, bloqueio após 5 erros, sessão de 7 dias, escuta só em 127.0.0.1 por padrão
 
 ## 4. Tecnologias
 
@@ -93,11 +94,15 @@ ATHENA/
 ├── memoria.py           # Persistência em JSON (histórico, fatos, padrões, estudos)
 ├── processador_texto.py # Extração de PDF/TXT, divisão em trechos e registro de estudos
 ├── personalidade.md     # Personalidade da ATHENA (versionada)
+├── gerar_hash_senha.py  # Gera a linha ATHENA_SENHA_HASH=... para o .env (não grava nada)
 ├── templates/
 │   └── index.html       # Interface web completa (chat, login, upload, progresso)
 ├── iniciar.bat          # Inicia servidor Flask + ngrok em janelas separadas
 ├── parar.bat            # Encerra servidor e ngrok
 ├── requirements.txt     # Dependências
+├── requirements-dev.txt # Dependências de desenvolvimento (pytest)
+├── tests/               # Testes automáticos (pytest; nunca tocam no data/ real nem no Ollama)
+├── docs/                # Propostas e documentação (ex.: MODO_LEGADO.md)
 ├── DECISOES.md          # Registro de decisões do projeto
 └── data/                # Memória local — não versionado (memoria.json, sobre_gustavo.md, perfil_humano.md)
 ```
@@ -118,6 +123,8 @@ ollama pull gemma4:e4b
 
 # Configurar credenciais: copiar .env.example para .env e preencher usuário e senha
 # Opcional: ATHENA_MODELO=<outro modelo do Ollama>
+# Opcional: ATHENA_HOST=0.0.0.0 para acessar pelo celular na rede de casa (padrão: só este PC)
+# Opcional: ATHENA_SENHA_HASH=... gerado por gerar_hash_senha.py (substitui ATHENA_SENHA no login)
 copy .env.example .env
 
 # Rodar a interface web
@@ -134,6 +141,13 @@ iniciar.bat   # abre servidor + ngrok automaticamente
 parar.bat     # encerra tudo
 ```
 
+### Testes
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.venv\Scripts\python.exe -m pytest
+```
+
 ## 8. Roadmap
 
 - v0.1 ✅ - Base funcional, interface web, acesso mobile
@@ -141,6 +155,8 @@ parar.bat     # encerra tudo
 - v3.0 ✅ - Modelo pré-treinado em português (aposentado na v4.4)
 - v4.x ✅ - Motor via Ollama, personalidade fixa, contexto de conversa, markdown na interface
 - v4.4 ✅ - Limpeza do legado: estudos como contexto, sem treino de rede neural
+- Item 6 ✅ - Memória de longo prazo automática
+- Item 5 ✅ - Segurança (hash, bloqueio, sessão, rede local) e testes automáticos; modo legado em proposta (`docs/MODO_LEGADO.md`)
 - Próximos: tags de conhecimento e modo diário, voz, base de conhecimento da UFES, legado digital completo
 
 ## 9. Aviso de Privacidade
