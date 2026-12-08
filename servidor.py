@@ -1,11 +1,15 @@
+import hmac
 import os
 import secrets
 import tempfile
 import threading
+import time
+from datetime import timedelta
 from typing import Any, Dict, Tuple
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from werkzeug.security import check_password_hash
 
 from aprendizado import AprendizadoOnline
 from memoria import MemoriaAthena
@@ -23,9 +27,34 @@ EXTENSOES_SUPORTADAS = {".pdf", ".txt"}
 # Comandos que salvam o texto como estudo (!aprender e !treinar ficam como sinônimos de !estudar)
 COMANDOS_ESTUDO = ("!estudar", "!aprender", "!treinar")
 
+# Limites de segurança
+MAX_TENTATIVAS_LOGIN = 5                 # tentativas erradas seguidas antes do bloqueio
+TEMPO_BLOQUEIO_LOGIN = 5 * 60            # segundos de bloqueio do login (por IP)
+DURACAO_SESSAO = timedelta(days=7)       # sessão permanente: continua logado por 7 dias
+MAX_TAMANHO_REQUISICAO = 20 * 1024 * 1024  # 20 MB (uploads de PDF/TXT e qualquer requisição)
+MAX_TAMANHO_MENSAGEM = 32000             # caracteres (textarea tem 30000 + prefixo "!estudar ")
+MAX_ESTUDOS_ARQUIVO_GUARDADOS = 50       # estados de upload mantidos para consulta de progresso
+PORTA = 5000
+
 load_dotenv()
 USUARIO_ACESSO = os.getenv("ATHENA_USUARIO")
 SENHA_ACESSO = os.getenv("ATHENA_SENHA")
+# Se existir ATHENA_SENHA_HASH (gerado por gerar_hash_senha.py), o login usa o hash.
+SENHA_HASH = (os.getenv("ATHENA_SENHA_HASH") or "").strip()
+# Por padrão só este computador acessa; ATHENA_HOST=0.0.0.0 libera para a rede local.
+HOST = (os.getenv("ATHENA_HOST") or "127.0.0.1").strip()
+
+
+def hash_tem_formato_valido(valor: str) -> bool:
+    """Confere se o hash parece um hash do werkzeug ("metodo$salt$hash", scrypt ou pbkdf2)."""
+    partes = valor.split("$")
+    return len(partes) == 3 and partes[0].split(":")[0] in {"scrypt", "pbkdf2"} and all(partes)
+
+
+# Hash mal colado no .env não pode trancar o Gustavo fora: avisa e volta para ATHENA_SENHA.
+USAR_HASH = bool(SENHA_HASH) and hash_tem_formato_valido(SENHA_HASH)
+if SENHA_HASH and not USAR_HASH:
+    print("[ATHENA] Aviso: ATHENA_SENHA_HASH no .env está em formato inválido; usando ATHENA_SENHA.")
 
 
 def iniciar_componentes() -> Tuple[MemoriaAthena, AprendizadoOnline]:
@@ -55,13 +84,83 @@ def normalizar_bool(valor) -> bool:
 
 
 app = Flask(__name__)
-# Chave randômica para sessão; pode ser fixa por variável de ambiente quando desejado.
-app.secret_key = os.getenv("ATHENA_FLASK_SECRET", secrets.token_hex(24))
+# Chave da sessão: fixa pelo .env (ATHENA_FLASK_SECRET) para a sessão sobreviver a reinícios.
+app.secret_key = os.getenv("ATHENA_FLASK_SECRET") or secrets.token_hex(24)
+if not os.getenv("ATHENA_FLASK_SECRET"):
+    print("[ATHENA] Aviso: ATHENA_FLASK_SECRET ausente no .env; as sessões não sobrevivem a reinícios.")
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    PERMANENT_SESSION_LIFETIME=DURACAO_SESSAO,
+    MAX_CONTENT_LENGTH=MAX_TAMANHO_REQUISICAO,
+)
 
 MEMORIA, APRENDIZADO = iniciar_componentes()
 LOCK_MODELO = threading.Lock()
 LOCK_TREINOS = threading.Lock()
 TREINOS_ARQUIVO: Dict[str, Dict[str, Any]] = {}
+
+# Controle de tentativas de login em memória, por IP: {ip: {"falhas": n, "bloqueado_ate": t}}
+LOCK_LOGIN = threading.Lock()
+TENTATIVAS_LOGIN: Dict[str, Dict[str, float]] = {}
+
+
+def verificar_credenciais(usuario: str, senha: str) -> bool:
+    """Confere usuário e senha (hash se configurado; senão ATHENA_SENHA), em tempo constante."""
+    if not USUARIO_ACESSO:
+        return False
+    usuario_ok = hmac.compare_digest(usuario.encode("utf-8"), USUARIO_ACESSO.encode("utf-8"))
+    if USAR_HASH:
+        senha_ok = check_password_hash(SENHA_HASH, senha)
+    elif SENHA_ACESSO:
+        senha_ok = hmac.compare_digest(senha.encode("utf-8"), SENHA_ACESSO.encode("utf-8"))
+    else:
+        senha_ok = False
+    return usuario_ok and senha_ok
+
+
+def segundos_de_bloqueio(ip: str) -> int:
+    """Quantos segundos faltam para o IP poder tentar de novo (0 = liberado)."""
+    agora = time.monotonic()
+    with LOCK_LOGIN:
+        estado = TENTATIVAS_LOGIN.get(ip)
+        if not estado:
+            return 0
+        restante = estado.get("bloqueado_ate", 0) - agora
+        if restante > 0:
+            return int(restante) + 1
+        if estado.get("bloqueado_ate"):
+            # Bloqueio venceu: recomeça a contagem do zero.
+            TENTATIVAS_LOGIN.pop(ip, None)
+        return 0
+
+
+def registrar_falha_login(ip: str) -> int:
+    """Conta uma tentativa errada. Retorna quantas tentativas restam antes do bloqueio (0 = bloqueou)."""
+    agora = time.monotonic()
+    with LOCK_LOGIN:
+        # Limpa IPs com bloqueio vencido para o dicionário não crescer sem limite.
+        for chave in [k for k, v in TENTATIVAS_LOGIN.items() if 0 < v.get("bloqueado_ate", 0) <= agora]:
+            del TENTATIVAS_LOGIN[chave]
+        estado = TENTATIVAS_LOGIN.setdefault(ip, {"falhas": 0, "bloqueado_ate": 0})
+        estado["falhas"] += 1
+        if estado["falhas"] >= MAX_TENTATIVAS_LOGIN:
+            estado["bloqueado_ate"] = agora + TEMPO_BLOQUEIO_LOGIN
+            print(f"[ATHENA] Login bloqueado por {TEMPO_BLOQUEIO_LOGIN // 60} min para {ip} "
+                  f"após {MAX_TENTATIVAS_LOGIN} tentativas erradas.")
+            return 0
+        return MAX_TENTATIVAS_LOGIN - int(estado["falhas"])
+
+
+def limpar_falhas_login(ip: str) -> None:
+    with LOCK_LOGIN:
+        TENTATIVAS_LOGIN.pop(ip, None)
+
+
+def mensagem_bloqueio(segundos: int) -> str:
+    minutos = max(1, -(-segundos // 60))
+    return (f"Muitas tentativas erradas. O login está bloqueado por segurança. "
+            f"Tente novamente em {minutos} minuto{'s' if minutos > 1 else ''}.")
 
 
 def arquivo_suportado(nome_arquivo: str) -> bool:
@@ -179,6 +278,22 @@ def proteger_rotas() -> None:
     return redirect(url_for("login"))
 
 
+@app.after_request
+def cabecalhos_seguranca(resposta):
+    """Cabeçalhos simples: sem sniffing de tipo, sem abrir em iframe de outro site, sem referrer."""
+    resposta.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resposta.headers.setdefault("X-Frame-Options", "DENY")
+    resposta.headers.setdefault("Referrer-Policy", "no-referrer")
+    return resposta
+
+
+@app.errorhandler(413)
+def requisicao_grande_demais(_erro):
+    """Upload ou requisição acima de MAX_TAMANHO_REQUISICAO."""
+    limite_mb = MAX_TAMANHO_REQUISICAO // (1024 * 1024)
+    return jsonify({"erro": f"arquivo grande demais; o limite é {limite_mb} MB"}), 413
+
+
 @app.get("/login")
 def login() -> str:
     """Renderiza formulário simples de autenticação."""
@@ -188,18 +303,37 @@ def login() -> str:
 @app.post("/login")
 def login_post():
     """Valida usuário/senha e cria sessão autenticada."""
+    ip = request.remote_addr or "desconhecido"
+
+    bloqueio = segundos_de_bloqueio(ip)
+    if bloqueio:
+        return render_template(
+            "index.html", modo_login=True, lema=LEMA, erro_login=mensagem_bloqueio(bloqueio)
+        ), 429
+
     usuario = (request.form.get("usuario") or "").strip()
     senha = (request.form.get("senha") or "").strip()
 
-    if usuario == USUARIO_ACESSO and senha == SENHA_ACESSO:
+    if verificar_credenciais(usuario, senha):
+        limpar_falhas_login(ip)
+        # Sessão nova (evita reaproveitar um cookie antigo) e permanente por DURACAO_SESSAO.
+        session.clear()
+        session.permanent = True
         session["autenticado"] = True
         return redirect(url_for("home"))
+
+    restantes = registrar_falha_login(ip)
+    if restantes == 0:
+        return render_template(
+            "index.html", modo_login=True, lema=LEMA, erro_login=mensagem_bloqueio(TEMPO_BLOQUEIO_LOGIN)
+        ), 429
 
     return render_template(
         "index.html",
         modo_login=True,
         lema=LEMA,
-        erro_login="Credenciais inválidas. Tente novamente.",
+        erro_login=(f"Credenciais inválidas. Restam {restantes} tentativa{'s' if restantes > 1 else ''} "
+                    f"antes do bloqueio de {TEMPO_BLOQUEIO_LOGIN // 60} minutos."),
     ), 401
 
 
@@ -313,6 +447,10 @@ def treinar_arquivo():
     caminho_temporario = salvar_upload_temporario(arquivo)
 
     with LOCK_TREINOS:
+        # Mantém só os estados mais recentes já encerrados, para o dicionário não crescer sem limite.
+        encerrados = [k for k, v in TREINOS_ARQUIVO.items() if v.get("status") in {"concluido", "erro"}]
+        for chave in encerrados[: max(0, len(encerrados) - MAX_ESTUDOS_ARQUIVO_GUARDADOS + 1)]:
+            del TREINOS_ARQUIVO[chave]
         TREINOS_ARQUIVO[id_treino] = {
             "id_treino": id_treino,
             "status": "recebido",
@@ -357,6 +495,9 @@ def mensagem():
 
     if not mensagem_usuario:
         return jsonify({"erro": "mensagem vazia"}), 400
+
+    if len(mensagem_usuario) > MAX_TAMANHO_MENSAGEM:
+        return jsonify({"erro": f"mensagem muito longa (máximo {MAX_TAMANHO_MENSAGEM} caracteres)"}), 413
 
     comando = mensagem_usuario.split(maxsplit=1)[0].lower()
 
@@ -439,6 +580,19 @@ def status():
     })
 
 
+def descrever_inicio() -> str:
+    """Texto mostrado no terminal ao subir o servidor: onde escuta e como é o login."""
+    linhas = [f"[ATHENA] Servidor escutando em http://{HOST}:{PORTA}"]
+    if HOST in {"0.0.0.0", "::"}:
+        linhas.append("[ATHENA] Atenção: aceitando conexões de outros dispositivos da rede (ATHENA_HOST).")
+    elif HOST in {"127.0.0.1", "localhost", "::1"}:
+        linhas.append("[ATHENA] Só este computador acessa. Para liberar na rede de casa: ATHENA_HOST=0.0.0.0 no .env.")
+    linhas.append(f"[ATHENA] Login: {'senha com hash (ATHENA_SENHA_HASH)' if USAR_HASH else 'ATHENA_SENHA do .env'}; "
+                  f"bloqueio de {TEMPO_BLOQUEIO_LOGIN // 60} min após {MAX_TENTATIVAS_LOGIN} erros; "
+                  f"sessão de {DURACAO_SESSAO.days} dias.")
+    return "\n".join(linhas)
+
+
 if __name__ == "__main__":
-    # host 0.0.0.0 permite acesso por outros dispositivos da rede local.
-    app.run(host="0.0.0.0", port=5000, debug=False)
+    print(descrever_inicio())
+    app.run(host=HOST, port=PORTA, debug=False)
