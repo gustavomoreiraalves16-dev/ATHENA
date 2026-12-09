@@ -94,7 +94,7 @@ ATHENA/
 ├── memoria.py           # Persistência em JSON (histórico, fatos, padrões, estudos)
 ├── processador_texto.py # Extração de PDF/TXT, divisão em trechos e registro de estudos
 ├── personalidade.md     # Personalidade da ATHENA (versionada)
-├── gerar_hash_senha.py  # Gera a linha ATHENA_SENHA_HASH=... para o .env (não grava nada)
+├── gerar_hash_senha.py  # Gera ATHENA_SENHA_HASH=...; com --gravar grava no .env (backup em .env.bak)
 ├── templates/
 │   └── index.html       # Interface web completa (chat, login, upload, progresso)
 ├── iniciar.bat          # Confere a .venv e sobe o servidor (ngrok desligado de propósito)
